@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LUNARIS V3 | Annotation Review Workstation</title>
+<style>
+  :root { --bg: #0b1019; --panel: #121a28; --border: #25334a; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --bad: #ef4444; --warn: #f59e0b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: grid; grid-template-rows: 52px 1fr; height: 100vh; }
+  header { background: var(--panel); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 16px; gap: 12px; }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: 0.5px; color: var(--accent); }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  select, input, textarea, button { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 5px 8px; font-size: 12px; }
+  button { cursor: pointer; font-weight: 600; }
+  button:hover { border-color: var(--accent); }
+  .btn-ok { background: #14532d; border-color: var(--ok); }
+  .btn-bad { background: #7f1d1d; border-color: var(--bad); }
+  .btn-warn { background: #78350f; border-color: var(--warn); }
+  main { display: grid; grid-template-columns: 1fr 340px; height: calc(100vh - 52px); }
+  .viewer { position: relative; overflow: hidden; background: #05080f; display: flex; align-items: center; justify-content: center; }
+  canvas { cursor: grab; image-rendering: pixelated; }
+  canvas:active { cursor: grabbing; }
+  .hud { position: absolute; top: 10px; left: 10px; background: rgba(11,16,25,0.85); border: 1px solid var(--border); padding: 6px 10px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+  .sidebar { background: var(--panel); border-left: 1px solid var(--border); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+  .card { background: #0f172a; border: 1px solid var(--border); border-radius: 6px; padding: 10px; }
+  .card h3 { margin: 0 0 6px 0; font-size: 12px; color: var(--accent); text-transform: uppercase; }
+  .kv { display: flex; justify-content: space-between; margin: 3px 0; gap: 8px; }
+  .kv span:first-child { color: var(--muted); }
+  label.chk { display: flex; align-items: center; gap: 6px; margin: 4px 0; cursor: pointer; }
+  .kbd { background: #1e293b; border: 1px solid #334155; padding: 1px 5px; border-radius: 3px; font-family: monospace; font-size: 11px; }
+  #statusBanner { padding: 6px; border-radius: 4px; font-weight: 600; text-align: center; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LUNARIS V3 | Annotation Review</h1>
+  <div class="controls">
+    <select id="queueSelect">
+      <option value="evaluation_val_test">Eval Full (val + test)</option>
+      <option value="eval_core_subset">Eval Core Subset (60)</option>
+      <option value="coldspot_empty_10">Cold-Spot Empty (10)</option>
+      <option value="coldspot_stratified">Cold-Spot Stratified (84)</option>
+      <option value="">All Queued</option>
+    </select>
+    <select id="groupSelect"><option value="">All Groups</option></select>
+    <label class="chk"><input type="checkbox" id="pendingOnly"> Pending only</label>
+    <button onclick="prevTile()">&larr; Prev (<span class="kbd">P</span>)</button>
+    <span id="counter">0 / 0</span>
+    <button onclick="nextTile()">Next (<span class="kbd">N</span>) &rarr;</button>
+    <button onclick="toggleOverlay()">Overlay (<span class="kbd">V</span>)</button>
+    <button onclick="zoomBy(1.35)">+</button>
+    <button onclick="zoomBy(0.75)">-</button>
+    <button onclick="resetView()">Reset (<span class="kbd">0</span>)</button>
+  </div>
+</header>
+<main>
+  <div class="viewer" id="viewer">
+    <canvas id="canvas"></canvas>
+    <div class="hud" id="hud">Wheel: zoom | Drag: pan | Click small boulder + wheel to inspect</div>
+  </div>
+  <aside class="sidebar">
+    <div class="card">
+      <h3>Session Progress</h3>
+      <div id="progressText" style="color:var(--muted)">Loading...</div>
+      <div class="kv"><span>Reviewer ID (required)</span></div>
+      <input id="reviewerId" placeholder="Enter your name / initials" style="width:100%" />
+    </div>
+    <div class="card">
+      <h3>Tile Metadata</h3>
+      <div id="metaBox"></div>
+    </div>
+    <div class="card">
+      <h3>Quality Flags</h3>
+      <label class="chk"><input type="checkbox" id="flagIncomplete"> Incomplete coverage (<span class="kbd">C</span>)</label>
+      <label class="chk"><input type="checkbox" id="flagMissing"> Suspected missing boulders</label>
+      <label class="chk"><input type="checkbox" id="flagQuestionable"> Questionable annotations</label>
+      <textarea id="comments" rows="3" placeholder="Reviewer comments / correction details..." style="width:100%;margin-top:6px"></textarea>
+    </div>
+    <div class="card" style="display:grid;grid-template-columns:1fr;gap:6px">
+      <h3>Decision</h3>
+      <button class="btn-ok" onclick="submitDecision('approved')">Approve Tile (<span class="kbd">A</span>)</button>
+      <button class="btn-warn" onclick="submitDecision('correction_requested')">Request Correction (<span class="kbd">F</span>)</button>
+      <button class="btn-bad" onclick="submitDecision('rejected')">Reject / Quarantine (<span class="kbd">R</span>)</button>
+      <div id="statusBanner"></div>
+    </div>
+  </aside>
+</main>
+<script>
+let items = [], idx = 0, showOverlay = true, currentImg = null, polygons = [];
+let scale = 1, offX = 0, offY = 0, dragging = false, lastX = 0, lastY = 0;
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const reviewerEl = document.getElementById('reviewerId');
+reviewerEl.value = localStorage.getItem('lunaris_reviewer_id') || '';
+reviewerEl.addEventListener('input', () => localStorage.setItem('lunaris_reviewer_id', reviewerEl.value));
+
+function resizeCanvas() {
+  const v = document.getElementById('viewer');
+  canvas.width = v.clientWidth;
+  canvas.height = v.clientHeight;
+  draw();
+}
+window.addEventListener('resize', resizeCanvas);
+
+async function loadQueue() {
+  const qt = document.getElementById('queueSelect').value;
+  const rg = document.getElementById('groupSelect').value;
+  const po = document.getElementById('pendingOnly').checked;
+  const res = await fetch(`/api/queue?queue_type=${encodeURIComponent(qt)}&region_group=${encodeURIComponent(rg)}&only_pending=${po}`);
+  const data = await res.json();
+  items = data.items;
+  const gs = document.getElementById('groupSelect');
+  if (gs.options.length <= 1) {
+    data.groups.forEach(g => { const o = document.createElement('option'); o.value = g; o.textContent = g; gs.appendChild(o); });
+  }
+  updateProgress(data.progress);
+  idx = 0;
+  await loadCurrent();
+}
+
+function updateProgress(p) {
+  document.getElementById('progressText').textContent =
+    `Reviewed: ${p.reviewed}/${p.total_queued} | Approved: ${p.approved} | Corr: ${p.correction_requested} | Rejected: ${p.rejected}`;
+}
+
+async function loadCurrent() {
+  document.getElementById('counter').textContent = items.length ? `${idx + 1} / ${items.length}` : '0 / 0';
+  if (!items.length) { currentImg = null; polygons = []; draw(); document.getElementById('metaBox').innerHTML = 'No items.'; return; }
+  const it = items[idx];
+  const prev = it.existing_decision;
+  document.getElementById('flagIncomplete').checked = prev ? prev.incomplete_coverage === 'True' : false;
+  document.getElementById('flagMissing').checked = prev ? prev.suspected_missing_boulders === 'True' : false;
+  document.getElementById('flagQuestionable').checked = prev ? prev.questionable_annotations === 'True' : false;
+  document.getElementById('comments').value = prev ? (prev.comments || '') : '';
+  const banner = document.getElementById('statusBanner');
+  if (prev && prev.decision) {
+    banner.style.display = 'block';
+    banner.style.background = prev.decision === 'approved' ? '#14532d' : (prev.decision === 'rejected' ? '#7f1d1d' : '#78350f');
+    banner.textContent = `Saved: ${prev.decision} (${prev.reviewer_id})`;
+  } else {
+    banner.style.display = 'none';
+  }
+  document.getElementById('metaBox').innerHTML = [
+    ['Queue ID', it.queue_id], ['Source', it.source_id], ['Group', it.region_group],
+    ['Split', it.proposed_split], ['GSD', `${it.gsd_m_per_px} m/px`],
+    ['Provenance', it.provenance_category], ['Instances', it.instances],
+    ['Min / Med px', `${it.min_bbox_px} / ${it.median_bbox_px}`],
+    ['Density', `${it.density_per_100m2} /100m2`], ['DN mean/std', `${it.img_mean_dn} / ${it.img_std_dn}`],
+    ['Reasons', it.priority_reasons]
+  ].map(([k,v]) => `<div class="kv"><span>${k}</span><strong>${v}</strong></div>`).join('');
+
+  const [imgObj, polyData] = await Promise.all([
+    new Promise(resolve => { const im = new Image(); im.onload = () => resolve(im); im.src = `/api/image?path=${encodeURIComponent(it.image)}`; }),
+    fetch(`/api/polygons?label=${encodeURIComponent(it.label)}`).then(r => r.json())
+  ]);
+  currentImg = imgObj;
+  polygons = polyData.polygons || [];
+  resetView();
+}
+
+function resetView() {
+  if (!currentImg) { draw(); return; }
+  scale = Math.min((canvas.width - 20) / currentImg.width, (canvas.height - 20) / currentImg.height);
+  offX = (canvas.width - currentImg.width * scale) / 2;
+  offY = (canvas.height - currentImg.height * scale) / 2;
+  draw();
+}
+
+function zoomBy(factor, cx = canvas.width / 2, cy = canvas.height / 2) {
+  const wx = (cx - offX) / scale, wy = (cy - offY) / scale;
+  scale = Math.max(0.2, Math.min(25, scale * factor));
+  offX = cx - wx * scale;
+  offY = cy - wy * scale;
+  draw();
+}
+
+function toggleOverlay() { showOverlay = !showOverlay; draw(); }
+function nextTile() { if (idx + 1 < items.length) { idx++; loadCurrent(); } }
+function prevTile() { if (idx > 0) { idx--; loadCurrent(); } }
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!currentImg) return;
+  ctx.save();
+  ctx.translate(offX, offY);
+  ctx.scale(scale, scale);
+  ctx.drawImage(currentImg, 0, 0);
+  if (showOverlay) {
+    for (const p of polygons) {
+      ctx.beginPath();
+      p.points.forEach(([nx, ny], i) => {
+        const px = nx * currentImg.width, py = ny * currentImg.height;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.lineWidth = 1.2 / scale;
+      ctx.strokeStyle = p.max_dim_px <= 5.0 ? '#fbbf24' : '#38bdf8';
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  document.getElementById('hud').textContent =
+    `Zoom: ${scale.toFixed(2)}x | Polygons: ${polygons.length} (amber <=5px, blue >5px) | Overlay: ${showOverlay ? 'ON' : 'OFF'}`;
+}
+
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.2 : 0.82, e.offsetX, e.offsetY); });
+canvas.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+window.addEventListener('mouseup', () => dragging = false);
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  offX += e.clientX - lastX; offY += e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY; draw();
+});
+
+async function submitDecision(decision) {
+  if (!items.length) return;
+  const reviewer_id = reviewerEl.value.trim();
+  if (!reviewer_id) { alert('Please enter your Reviewer ID before saving a decision.'); reviewerEl.focus(); return; }
+  const it = items[idx];
+  const res = await fetch('/api/decision', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      image: it.image, source_id: it.source_id, region_group: it.region_group, proposed_split: it.proposed_split,
+      decision, reviewer_id,
+      incomplete_coverage: document.getElementById('flagIncomplete').checked,
+      suspected_missing_boulders: document.getElementById('flagMissing').checked,
+      questionable_annotations: document.getElementById('flagQuestionable').checked,
+      comments: document.getElementById('comments').value
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) { alert(data.error || 'Save failed'); return; }
+  it.existing_decision = data.decision;
+  updateProgress(data.progress);
+  if (idx + 1 < items.length) { idx++; }
+  await loadCurrent();
+}
+
+document.addEventListener('keydown', e => {
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'v') toggleOverlay();
+  else if (k === '0') resetView();
+  else if (k === '=' || k === '+') zoomBy(1.35);
+  else if (k === '-') zoomBy(0.75);
+  else if (k === 'n' || e.key === 'ArrowRight') nextTile();
+  else if (k === 'p' || e.key === 'ArrowLeft') prevTile();
+  else if (k === 'c') { const el = document.getElementById('flagIncomplete'); el.checked = !el.checked; }
+  else if (k === 'a') submitDecision('approved');
+  else if (k === 'f') submitDecision('correction_requested');
+  else if (k === 'r') submitDecision('rejected');
+});
+
+['queueSelect', 'groupSelect', 'pendingOnly'].forEach(id => document.getElementById(id).addEventListener('change', loadQueue));
+resizeCanvas();
+loadQueue();
+</script>
+</body>
+</html>
