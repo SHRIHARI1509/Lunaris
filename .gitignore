@@ -25,3 +25,4 @@ COLAB_READY/*.zip
 *.zip
 scientific_data/prepared_local_idxy/
 COLAB_READY/
+science/reports/*/export_bundle/

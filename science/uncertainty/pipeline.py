@@ -174,20 +174,12 @@ class Stage03DUncertaintyPipeline:
             detector_g1_optimized=s02.scientifically_optimized,
             require_g1_validation=mission.require_g1_validated_detector,
         )
-        sample_conf = (
-            self._confidence.calibrate_score(
-                analysis.records[0].confidence_raw,
-                checkpoint_sha256=s02.checkpoint_sha256,
-                profile_id=s02.profile_id,
-                inference_method=s02.method,
-            )
-            if analysis.records
-            else self._confidence.calibrate_score(
-                0.5,
-                checkpoint_sha256=s02.checkpoint_sha256,
-                profile_id=s02.profile_id,
-                inference_method=s02.method,
-            )
+        first_conf = next((r.confidence_raw for r in analysis.records if r.confidence_raw is not None), 0.5)
+        sample_conf = self._confidence.calibrate_score(
+            first_conf,
+            checkpoint_sha256=s02.checkpoint_sha256,
+            profile_id=s02.profile_id,
+            inference_method=s02.method,
         )
 
         # 4. Physical Measurement Sensitivity (cached cleanly on evidence + hazard cutoff, independent of mission!)

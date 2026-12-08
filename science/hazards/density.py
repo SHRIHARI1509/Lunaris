@@ -48,8 +48,10 @@ def filter_accepted_boulders(
     for rec in records:
         if not include_below_detectability_floor and rec.uncertainty.get("below_5px_provisional_floor"):
             continue
-        if min_confidence is not None and rec.confidence_raw < min_confidence:
-            continue
+        if min_confidence is not None:
+            is_human_added = "HUMAN_ADDED_NO_AI_CONFIDENCE" in rec.uncertainty_flags
+            if not is_human_added and (rec.confidence_raw is None or rec.confidence_raw < min_confidence):
+                continue
         d_val = getattr(rec, diameter_field, None) or rec.equivalent_diameter_m
         if min_diameter_m is not None and (d_val is None or d_val < min_diameter_m):
             continue

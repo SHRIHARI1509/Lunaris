@@ -167,7 +167,7 @@ class BoulderCatalogueRecord:
     model_id: str
     checkpoint_sha256: str
     profile_id: str
-    confidence_raw: float
+    confidence_raw: float | None
     confidence_calibrated: float | None
     bbox_px: list[float]
     polygon_px: list[list[float]]
