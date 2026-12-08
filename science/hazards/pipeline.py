@@ -60,6 +60,8 @@ class HazardPipelineResult:
     ai_inference_reexecuted: bool
     total_runtime_ms: float
     recalculation_runtime_ms: float
+    population_model_status: str = "NOT_AVAILABLE"
+    population_evidence: dict[str, Any] | None = None
 
     def explain_cell(self, row: int, col: int) -> dict[str, Any]:
         """Return interactive explanation payload for metric grid cell `(row, col)`."""
@@ -151,6 +153,7 @@ class Stage03HazardPipeline:
         coverage: RasterProduct | None = None,
         forbidden_polygons_m: Sequence[Polygon] = (),
         detection_revision: str | None = None,
+        population_record: dict[str, Any] | None = None,
     ) -> HazardPipelineResult:
         """Compute or reuse cached evidence layers, then run instant dynamic hazard classification."""
         t0 = time.perf_counter()
@@ -259,6 +262,8 @@ class Stage03HazardPipeline:
         )
         cls_ms = (time.perf_counter() - t_cls0) * 1000.0
         total_ms = (time.perf_counter() - t0) * 1000.0
+        pop_status = str(population_record.get("validation_status", "NOT_AVAILABLE")) if population_record else "NOT_AVAILABLE"
+        # Hard invariant (Stage 03F Task 14): population statistics NEVER remove known hazards or override UNKNOWN -> LOW.
         return HazardPipelineResult(
             analysis=analysis,
             evidence=evidence,
@@ -267,6 +272,8 @@ class Stage03HazardPipeline:
             ai_inference_reexecuted=False,
             total_runtime_ms=round(total_ms, 3),
             recalculation_runtime_ms=round(cls_ms, 3),
+            population_model_status=pop_status,
+            population_evidence=dict(population_record) if population_record else None,
         )
 
 

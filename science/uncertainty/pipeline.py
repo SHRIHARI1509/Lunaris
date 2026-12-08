@@ -57,6 +57,10 @@ class UncertaintyPipelineResult:
     ai_inference_reexecuted: bool
     total_runtime_ms: float
     recalculation_runtime_ms: float
+    population_model_status: str = "NOT_AVAILABLE"
+    population_evidence: dict[str, Any] | None = None
+    conditional_encounter_estimates: tuple[dict[str, Any], ...] = ()
+    certified_landing_safety_score: None = None
 
     def explain_cell(self, row: int, col: int) -> dict[str, Any]:
         diam_arr = (
@@ -119,6 +123,8 @@ class Stage03DUncertaintyPipeline:
         coverage: RasterProduct | None = None,
         forbidden_polygons_m: Sequence[Polygon] = (),
         detection_revision: str | None = None,
+        population_record: dict[str, Any] | None = None,
+        conditional_encounter_estimates: Sequence[dict[str, Any]] = (),
     ) -> UncertaintyPipelineResult:
         """Compute Stage 03C cached evidence + Stage 03D uncertainty propagation (never re-runs AI)."""
         t0 = time.perf_counter()
@@ -241,6 +247,7 @@ class Stage03DUncertaintyPipeline:
         total_ms = (time.perf_counter() - t0) * 1000.0
         overall_cache_hit = bool(haz_res.cache_hit and vis_hit and meas_hit)
 
+        pop_status = str(population_record.get("validation_status", "NOT_AVAILABLE")) if population_record else "NOT_AVAILABLE"
         return UncertaintyPipelineResult(
             hazard_result=haz_res,
             coverage=cov_avail,
@@ -256,6 +263,10 @@ class Stage03DUncertaintyPipeline:
             ai_inference_reexecuted=False,
             total_runtime_ms=round(total_ms, 3),
             recalculation_runtime_ms=round(recalc_ms + haz_res.recalculation_runtime_ms, 3),
+            population_model_status=pop_status,
+            population_evidence=dict(population_record) if population_record else None,
+            conditional_encounter_estimates=tuple(dict(e) for e in conditional_encounter_estimates),
+            certified_landing_safety_score=None,
         )
 
 
