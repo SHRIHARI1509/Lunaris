@@ -20,8 +20,8 @@
   },
   "seven_stage_status": {
     "stage_01_scientific_data_engineering": "COMPLETE_AND_VERIFIED",
-    "stage_02_ai_training_and_advanced_perception": "PARTIALLY_COMPLETE",
-    "stage_03_geospatial_hazard_and_uncertainty_intelligence": "NOT_STARTED",
+    "stage_02_ai_training_and_advanced_perception": "FUNCTIONALLY_COMPLETE_VALIDATION_AND_GPU_OPT_PENDING",
+    "stage_03_geospatial_hazard_and_uncertainty_intelligence": "READY_FOR_PARALLEL_DEV",
     "stage_04_backend_apis_and_infrastructure": "SCAFFOLD_ONLY",
     "stage_05_frontend_and_interactive_lunar_mission_control": "NOT_STARTED",
     "stage_06_advanced_landing_and_mission_intelligence": "NOT_STARTED",

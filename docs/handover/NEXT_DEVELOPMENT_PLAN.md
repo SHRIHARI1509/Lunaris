@@ -19,8 +19,10 @@ Aligned to the locked seven-stage architecture in [docs/TECHNICAL_LOCK.md](../TE
    - Benchmark all GPU candidates on `shared_evaluation_v1/val` (and conflict-free consensus `val`), verify Platt/Isotonic calibration, then execute one-time frozen test check under the updated Stage 02 evaluation protocol.
    - Sign off **G1** only once comparator, stratified detectability, calibration, and target trade-offs are verified.
 
-## Downstream Stages (Do Not Start Until Stage 02 / G1 Signed Off)
-- **Stage 03 — Geospatial, Hazard & Uncertainty Intelligence (G2):** Register Apollo 17 `0.6 m/px` detections with `2.0 m/px` DTM/slope/coverage (`IAU_2015:30100`), implement moving-window density, polygon area fraction, and 4-class hazard/unknown layers (`low`, `caution`, `high`, `unknown`).
+## Parallel Stage 03 Development (Permitted Now Under Fallback Contract)
+- **Stage 03 — Geospatial, Hazard & Uncertainty Intelligence ([STAGE03_PARALLEL_PREP.md](STAGE03_PARALLEL_PREP.md)):** Develop CRS transformations (`IAU_2015:30100`), moving-window density, polygon area fraction, and Apollo 17 DEM/slope hazard integration against `Stage02PerceptionEnvelope` (`ml/hazard/__init__.py`) + `EXP-C` fallback (`g1_status="G1_NOT_PASSED_FALLBACK_ACTIVE"`), ready to hot-swap winning `E01`/`E02`/`E04`/`E05`/`E08` weights once **G1** passes.
+
+## Downstream Application Stages (G3–G7)
 - **Stage 04 — Backend, APIs & Infrastructure (G3):** Expand [backend/main.py](../../backend/main.py) into FastAPI API V1 (`POST /v1/regions`, `/analyses`, `/hazards`, `/landing`, `/rover`, `PATCH /v1/boulders/{id}`).
 - **Stage 05 — Frontend & Interactive Lunar Mission Control (G3):** Build Next.js App Router + CesiumJS Moon ellipsoid dual-mode workstation inside `frontend/`.
 - **Stage 06 — Advanced Landing & Mission Intelligence (G4–G6):** Implement lander footprint/pose optimization (`F01`–`F13`), Monte Carlo / Sobol conditional exposure `P(H)`/`P(U)`, and A* rover path planning (`F07`).
