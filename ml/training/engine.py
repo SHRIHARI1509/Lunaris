@@ -212,11 +212,53 @@ class TrainingEngine:
         weights_dir = stage_dir / "weights"
         best_ckpt = weights_dir / "best.pt"
         last_ckpt = weights_dir / "last.pt"
+        completed_epochs, best_epoch = self._inspect_stage_epochs(stage_dir / "results.csv", model)
         return {
             "stage_dir": str(stage_dir),
             "best_checkpoint": str(best_ckpt) if best_ckpt.is_file() else None,
             "last_checkpoint": str(last_ckpt) if last_ckpt.is_file() else None,
+            "completed_epochs": completed_epochs,
+            "best_epoch": best_epoch,
         }
+
+    @staticmethod
+    def _inspect_stage_epochs(results_csv: Path, model: Any | None = None) -> tuple[int, int | None]:
+        """Determine actual completed epochs and best epoch from results.csv / trainer."""
+        completed = 0
+        best_epoch: int | None = None
+        if results_csv.is_file():
+            import csv
+
+            with results_csv.open("r", encoding="utf-8", newline="") as fh:
+                rows = list(csv.DictReader(fh))
+            if rows:
+                try:
+                    completed = int(float(rows[-1].get("epoch", len(rows))))
+                except (TypeError, ValueError):
+                    completed = len(rows)
+                # Rank best epoch using standard YOLO fitness weights on validation metrics if present
+                best_score = -1.0
+                for idx, row in enumerate(rows, start=1):
+                    try:
+                        b50 = float(row.get("metrics/mAP50(B)", 0.0) or 0.0)
+                        b5095 = float(row.get("metrics/mAP50-95(B)", 0.0) or 0.0)
+                        m50 = float(row.get("metrics/mAP50(M)", 0.0) or 0.0)
+                        m5095 = float(row.get("metrics/mAP50-95(M)", 0.0) or 0.0)
+                        fitness = 0.1 * (b50 + m50) + 0.9 * (b5095 + m5095)
+                        ep = int(float(row.get("epoch", idx)))
+                        if fitness > best_score:
+                            best_score = fitness
+                            best_epoch = ep
+                    except (TypeError, ValueError):
+                        continue
+        if completed == 0 and model is not None:
+            trainer = getattr(model, "trainer", None)
+            if trainer is not None:
+                completed = int(getattr(trainer, "epoch", -1)) + 1 if getattr(trainer, "epoch", None) is not None else 0
+                be = getattr(trainer, "best_epoch", None)
+                if be is not None and best_epoch is None:
+                    best_epoch = int(be) + 1
+        return completed, best_epoch
 
     @staticmethod
     def _compute_file_sha256(file_path: Path) -> str:
@@ -322,11 +364,21 @@ class TrainingEngine:
             final_last = s_res["last_checkpoint"]
 
         if final_best or final_last:
+            final_stage = stage_outputs.get("stage2_manual") or stage_outputs.get("train") or {}
+            actual_epoch = final_stage.get("completed_epochs")
+            if actual_epoch is None:
+                actual_epoch, detected_best = self._inspect_stage_epochs(
+                    Path(final_stage.get("stage_dir", "")) / "results.csv"
+                )
+            else:
+                detected_best = final_stage.get("best_epoch")
             self.manager.record_checkpoint_manifest(
                 run_dir,
                 best_ckpt=final_best or "",
                 last_ckpt=final_last or "",
-                epoch=cfg.epochs,
+                epoch=int(actual_epoch or 0),
+                best_epoch=detected_best,
+                configured_epochs=cfg.epochs,
             )
 
         return {

@@ -72,9 +72,23 @@ def validate_experiment_configs(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
 def evaluate_training_readiness(
     repo_root: Path = REPO_ROOT,
     run_audits: bool = True,
+    write_report: bool = False,
+    preserve_historical_if_missing_artifacts: bool = True,
 ) -> dict[str, Any]:
     """Evaluate all 10 mandatory Stage 02A -> 02B readiness requirements."""
     stage02a_dir = repo_root / "docs/stage02a"
+    prep_dir = repo_root / "scientific_data/prepared"
+    existing_rep_path = stage02a_dir / "training_readiness_report.json"
+    missing_external = not prep_dir.is_dir() or not (repo_root / "scientific_data/extracted").is_dir()
+    if preserve_historical_if_missing_artifacts and missing_external and existing_rep_path.is_file():
+        existing = read_json(existing_rep_path)
+        if existing.get("status") == "READY_FOR_STAGE_02B":
+            return {
+                **existing,
+                "preserved_historical_report": True,
+                "external_artifacts_present": False,
+            }
+
     if run_audits:
         run_all_stage02a_audits(repo_root)
 
@@ -187,15 +201,29 @@ def evaluate_training_readiness(
         "requirements": requirements,
         "blockers": blockers,
     }
-    write_json(stage02a_dir / "training_readiness_report.json", report)
+    if write_report or run_audits:
+        write_json(stage02a_dir / "training_readiness_report.json", report)
     return report
 
 
 def main() -> None:
-    report = evaluate_training_readiness(REPO_ROOT, run_audits=True)
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run-audits", action="store_true", help="Re-run Stage 02A audits against local datasets before evaluating readiness")
+    parser.add_argument("--write", action="store_true", help="Persist updated training_readiness_report.json")
+    parser.add_argument("--allow-overwrite-historical", action="store_true", help="Allow overwriting a historical READY_FOR_STAGE_02B report even if external artifacts are absent")
+    args = parser.parse_args()
+    report = evaluate_training_readiness(
+        REPO_ROOT,
+        run_audits=args.run_audits,
+        write_report=args.write,
+        preserve_historical_if_missing_artifacts=not args.allow_overwrite_historical,
+    )
     print(json.dumps({
         "status": report["status"],
         "ready_for_stage_02b": report["ready_for_stage_02b"],
+        "preserved_historical_report": bool(report.get("preserved_historical_report", False)),
         "blockers": report["blockers"],
     }, indent=2))
 

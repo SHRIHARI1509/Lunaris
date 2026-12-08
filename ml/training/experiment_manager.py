@@ -64,10 +64,17 @@ class ExperimentManager:
         best_ckpt: str | None = None,
         last_ckpt: str | None = None,
         epoch: int = 0,
+        best_epoch: int | None = None,
+        configured_epochs: int | None = None,
     ) -> Path:
+        payload: dict[str, Any] = {"best": best_ckpt, "last": last_ckpt, "epoch": int(epoch)}
+        if best_epoch is not None:
+            payload["best_epoch"] = int(best_epoch)
+        if configured_epochs is not None:
+            payload["configured_epochs"] = int(configured_epochs)
         ckpt_path = run_dir / "checkpoints/checkpoint_manifest.json"
         ckpt_path.write_text(
-            json.dumps({"best": best_ckpt, "last": last_ckpt, "epoch": epoch}, indent=2) + "\n",
+            json.dumps(payload, indent=2) + "\n",
             encoding="utf-8",
         )
         return ckpt_path

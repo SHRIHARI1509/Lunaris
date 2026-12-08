@@ -1,5 +1,6 @@
 .venv/
 .venv-geo/
+.venv-ml/
 .venv-train/
 __pycache__/
 .pytest_cache/
@@ -12,8 +13,15 @@ scientific_data/extracted/
 scientific_data/prepared/
 scientific_data/sample_regions/*
 !scientific_data/sample_regions/.gitkeep
+ml/runs/
+ml/weights/
+ml/dist/
+COLAB_READY/*.zip
 *.pt
 *.pth
+*.onnx
 *.tif
 *.tiff
 *.zip
+scientific_data/prepared_local_idxy/
+COLAB_READY/
