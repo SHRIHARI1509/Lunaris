@@ -45,6 +45,9 @@ class MissionRequirements:
     min_required_recall: float = 0.90
     require_terrain_products: bool = True
     require_obstacle_height: bool = False
+    max_allowable_height_m: float | None = None
+    required_vertical_clearance_m: float | None = None
+    max_height_uncertainty_m: float | None = None
     max_acceptable_diameter_uncertainty_m: float | None = None
     require_g1_validated_detector: bool = True
     is_illustrative_profile: bool = True
@@ -63,6 +66,12 @@ class MissionRequirements:
             raise ValueError("min_observation_coverage_fraction must lie in (0, 1]")
         if not (0.0 <= self.min_required_recall <= 1.0):
             raise ValueError("min_required_recall must lie in [0, 1]")
+        if self.max_allowable_height_m is not None and (not math.isfinite(self.max_allowable_height_m) or self.max_allowable_height_m <= 0):
+            raise ValueError(f"Invalid max_allowable_height_m: {self.max_allowable_height_m}")
+        if self.required_vertical_clearance_m is not None and (not math.isfinite(self.required_vertical_clearance_m) or self.required_vertical_clearance_m <= 0):
+            raise ValueError(f"Invalid required_vertical_clearance_m: {self.required_vertical_clearance_m}")
+        if self.max_height_uncertainty_m is not None and (not math.isfinite(self.max_height_uncertainty_m) or self.max_height_uncertainty_m < 0):
+            raise ValueError(f"Invalid max_height_uncertainty_m: {self.max_height_uncertainty_m}")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
