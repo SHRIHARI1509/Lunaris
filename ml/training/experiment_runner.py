@@ -334,6 +334,11 @@ def run_experiment(
     if data_yaml is None or not Path(data_yaml).is_file():
         raise FileNotFoundError(f"Dataset YAML not found for {experiment_id}: {data_yaml}")
 
+    # Enforce strict test-set isolation during model training & selection
+    requested_split = str(exp.get("training", {}).get("split", "val"))
+    if requested_split == "test":
+        raise ValueError("Scientific policy violation: 'test' split cannot be used during training or model selection.")
+
     resume_ckpt = ckpt_mgr.find_resume_checkpoint() if resume else None
     model = _load_yolo_model(resume_ckpt)
     resolved_data_yaml = resolve_portable_data_yaml(Path(data_yaml), run_dir)
@@ -351,25 +356,77 @@ def run_experiment(
     )
     head_report = apply_head_max_det(model, int(train_args["max_det"]))
 
+    # Persist resolved training config & dataset fingerprints prior to launch
+    from ml.utils.provenance import file_sha256
+    from ml.utils.env import collect_hardware_report
+
+    ds_manifest_path = Path(data_yaml).resolve().parent / "manifest.csv"
+    eval_fp_file = root / "docs" / "stage02a" / "evaluation_fingerprint.json"
+    eval_fp_sha = None
+    if eval_fp_file.is_file():
+        eval_fp_sha = json.loads(eval_fp_file.read_text(encoding="utf-8")).get("fingerprint_sha256")
+    fingerprint_record = {
+        "experiment_id": experiment_id,
+        "data_yaml": str(Path(data_yaml).as_posix()),
+        "dataset_manifest_sha256": file_sha256(ds_manifest_path) if ds_manifest_path.is_file() else None,
+        "shared_evaluation_fingerprint": eval_fp_sha,
+    }
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "resolved_config.yaml").write_text(
+        yaml.safe_dump({"bundle": bundle, "train_args": train_args, "hardware": collect_hardware_report(root)}, sort_keys=False),
+        encoding="utf-8",
+    )
+    (run_dir / "dataset_fingerprint.json").write_text(json.dumps(fingerprint_record, indent=2), encoding="utf-8")
+
     results, final_train_args = _train_with_oom_backoff(model, train_args)
     metrics_dict = getattr(results, "results_dict", {}) if results is not None else {}
+
+    # Run validation strictly on split='val' (never touch 'test' during experiment runs)
+    val_summary: dict[str, Any] = {
+        "split": "val",
+        "test_split_used_for_selection": False,
+        "metrics": {k: float(v) if isinstance(v, (int, float)) else v for k, v in metrics_dict.items()},
+    }
+    best_or_last = ckpt_mgr.find_best_or_last()
+    if best_or_last and best_or_last.is_file():
+        val_model = YOLO(str(best_or_last.as_posix()), task="segment")
+        apply_head_max_det(val_model, int(final_train_args["max_det"]))
+        try:
+            val_res = val_model.val(
+                data=str(resolved_data_yaml.as_posix()),
+                split="val",
+                imgsz=int(final_train_args["imgsz"]),
+                max_det=int(final_train_args["max_det"]),
+                device=final_train_args["device"],
+            )
+            val_summary["frozen_val_results_dict"] = {
+                k: float(v) if isinstance(v, (int, float)) else v
+                for k, v in (getattr(val_res, "results_dict", {}) or {}).items()
+            }
+        except Exception as exc:
+            val_summary["frozen_val_error"] = str(exc)
+    (run_dir / "validation_results.json").write_text(json.dumps(val_summary, indent=2), encoding="utf-8")
+
     state = ckpt_mgr.record_checkpoint_state(
         experiment_id,
         status="completed",
-        extra={"head_max_det": head_report, "train_args": final_train_args},
+        extra={"head_max_det": head_report, "train_args": final_train_args, "dataset_fingerprint": fingerprint_record},
     )
     prov = build_run_provenance(
         experiment_id=experiment_id,
-        config={"bundle": bundle, "train_args": final_train_args, "head_max_det": head_report},
-        dataset_files=[Path(data_yaml)],
-        weights_path=ckpt_mgr.find_best_or_last(),
-        metrics={k: float(v) if isinstance(v, (int, float)) else v for k, v in metrics_dict.items()},
+        config={"bundle": bundle, "train_args": final_train_args, "head_max_det": head_report, "dataset_fingerprint": fingerprint_record},
+        dataset_files=[p for p in (Path(data_yaml), ds_manifest_path, eval_fp_file) if p.is_file()],
+        weights_path=best_or_last,
+        metrics=val_summary.get("frozen_val_results_dict") or val_summary["metrics"],
         repo_root=root,
     )
     prov_path = write_provenance(run_dir / "provenance.json", prov)
     return {
         "experiment_id": experiment_id,
         "run_dir": str(run_dir.as_posix()),
+        "resolved_config_path": str((run_dir / "resolved_config.yaml").as_posix()),
+        "dataset_fingerprint": fingerprint_record,
+        "validation_results_path": str((run_dir / "validation_results.json").as_posix()),
         "checkpoint_state": state,
         "provenance_path": str(prov_path.as_posix()),
         "metrics": prov["metrics"],

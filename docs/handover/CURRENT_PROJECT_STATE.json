@@ -50,6 +50,17 @@
       "overlapping_tiled_256": {"box_AP50": 0.5759, "mask_AP50": 0.4468, "best_box_f1": 0.5978, "conf": 0.25, "cpu_mean_ms": 899.99, "dup_rate": 0.4961},
       "sahi_256": {"box_AP50": 0.4720, "mask_AP50": 0.4438, "best_box_f1": 0.5331, "conf": 0.25, "cpu_mean_ms": 1116.40, "dup_rate": 0.1062},
       "adaptive_multiscale": {"box_AP50": 0.6337, "mask_AP50": 0.5505, "best_box_f1": 0.6313, "conf": 0.35, "cpu_mean_ms": 2093.59, "isotonic_box_ece": 0.00827}
+    },
+    "apollo17_inference_profiles": {
+      "apollo17_nearest_bouldering2024_km": 629.33,
+      "quick_scan": {"detections": 124, "dup_rate": 0.0, "scientifically_optimized": false},
+      "regional_scan": {"detections": 237, "dup_rate": 0.3542, "latency_ms": 890.39, "scientifically_optimized": false},
+      "precision_scan": {"detections": 211, "dup_rate": 0.372, "latency_ms": 3559.73, "scientifically_optimized": false}
     }
+  },
+  "annotation_disagreements": {
+    "disputed_eval_queue_url": "http://127.0.0.1:8765/?queue=disagreement_eval",
+    "high_priority_eval_tiles": 25,
+    "reconciled_storage": "scientific_data/manifests/tracks/reconciled_v2"
   }
 }

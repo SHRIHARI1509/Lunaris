@@ -50,11 +50,19 @@
 
 ---
 
-## 4. Apollo 17 Orthomosaic Cross-Check (`0.6 m/px`, `840x840`, `conf=0.25`)
+## 4. Apollo 17 Orthomosaic Cross-Check & Configurable Scan Profiles (`0.6 m/px`, `840x840`)
 
-- `standard_yolo` (`512`): `85` detections (`209.95 ms` CPU) — cannot resolve full `840x840` scene cleanly in one pass.
-- `overlapping_tiled_native` (`tile_size=512`, `4` tiles, `25%` overlap): `367` raw -> `130` boundary duplicates suppressed (`35.42%`) -> **`237` boulders** (`835.24 ms` CPU).
-- `sahi` (`tile_size=512`, `25%` overlap): **`249` boulders** (`1,781.19 ms` CPU).
+Using the checkpoint-agnostic interface ([ml/inference/engine.py](../../ml/inference/engine.py), `LunarBoulderDetector` defaulting to `EXP-C` `best.pt`):
+
+| Profile (`ID`) | Method | `conf` | Raw Preds | Suppressed (Dup Rate) | Kept Detections | CPU Latency (ms) | Optimization Status |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **Quick Scan** (`quick_scan`) | `standard_yolo` (`512`) | `0.20` | `124` | `0` (`0.0%`) | `124` | `3,579.4` *(cold)* / `210` *(warm)* | `scientifically_optimized: false` |
+| **Regional Scan** (`regional_scan`) | `overlapping_tiled_native` (`512`, `25%`) | `0.25` | `367` | `130` (`35.42%`) | **`237`** | **`890.4`** | `scientifically_optimized: false` |
+| **Precision Scan** (`precision_scan`) | `adaptive_multiscale` (`512+256`+U09) | `0.35` | `336` | `125` (`37.20%`) | `211` | `3,559.7` | `scientifically_optimized: false` |
+
+- `sahi` (`512`, `conf=0.25`): `249` boulders (`1,781.19 ms` CPU).
+- **Duplicate Suppression Sensitivity (`Regional Scan` on Apollo 17):** Sweeping polygon deduplication `iou_threshold` across `0.35`, `0.45`, and `0.55` kept **identical counts (`237` / `367` raw, `35.42%` duplicate rate)** (`docs/stage02b/inference_profile_tradeoffs.json`), confirming clean boundary-duplicate separation from adjacent distinct boulders.
+- Profiles remain explicitly flagged `scientifically_optimized: false` until G1 GPU runs (`E01`, `E05`, `E02`, `E04`, `E08`) calibrate operating thresholds on `val`.
 
 ---
 

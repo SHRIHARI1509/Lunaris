@@ -1,74 +1,66 @@
-# LUNARIS V3.1 — RTX 5070 Workstation & Optional Colab GPU Execution Guide
+# LUNARIS V3.1 — RTX 5070 GPU Workstation Training Guide
 
 **Active Repository:** `C:\FILES\LUNARIS` (`integration/stage02-sync`)  
-**Primary GPU Target:** NVIDIA GeForce RTX 5070 Laptop GPU (`8,123` MB VRAM, CUDA `12.8`, Windows `ml/environment/`).  
-**Secondary Optional Target:** Google Colab GPU (`ml/requirements-colab.txt` + `ml/notebooks/LUNARIS_Stage02_Training.ipynb`).
+**Target GPU:** NVIDIA GeForce RTX 5070 Laptop GPU (`8,123` MB VRAM, CUDA `12.8`)  
+**Policy:** Keep `test` isolated (`val`-only selection). Never launch full-scale training on CPU. Google Colab (`ml/notebooks/LUNARIS_Stage02_Training.ipynb`) remains an optional fallback only.
 
 ---
 
-## 1. Teammate RTX 5070 Environment Setup (`C:\FILES\LUNARIS`)
-
+## 1. Repository Synchronization (`RTX 5070 Workstation`)
 ```powershell
 cd C:\FILES\LUNARIS
+git fetch origin
+git checkout integration/stage02-sync
+git pull origin integration/stage02-sync
+git log -n 3 --oneline
+```
 
-# 1. If .venv-train is not yet set up on the RTX 5070 machine:
+## 2. Environment & Dependencies (`Preserve Torch 2.11+cu128`)
+```powershell
 .\ml\environment\setup_training.ps1
+.\.venv-train\Scripts\python.exe -m pip install "sahi>=0.14.0,<0.16.0" "scikit-image>=0.24.0" "scikit-learn>=1.5.0" "pandas>=2.2.0" "tensorboard>=2.18.0" "pytest>=8.0.0"
+.\.venv-train\Scripts\python.exe ml\environment\verify_environment.py
+```
 
-# 2. Install additional integrated perception/evaluation packages WITHOUT replacing cu128 PyTorch:
-.\.venv-train\Scripts\python.exe -m pip install sahi>=0.14.0 scikit-image>=0.24.0 scikit-learn>=1.5.0 pandas>=2.2.0 tensorboard>=2.18.0 pytest>=8.0.0
-
-# 3. Verify readiness & GPU visibility (non-destructive):
+## 3. Dataset Preparation & Checksum Verification
+If `scientific_data\prepared\` is not yet populated on the workstation (or needs verification):
+```powershell
+# Reconstruct exact 192/192 approved YOLO datasets from extracted/
+.\.venv-train\Scripts\python.exe -m ml.datasets.stage01c --export-only
 .\.venv-train\Scripts\python.exe -m ml.training.readiness
+```
+Verify SHA-256 matches `docs/stage02a/evaluation_fingerprint.json`:
+- `lunar_manual_v1/manifest.csv`: `e20a5cc714c8c1296c09eaaddc0a8d548dcc1984f5f1d6fbc70365a33a58df50`
+- `lunar_mixed_v1/manifest.csv`: `80ad793bc406f1c24744e709f3b152475f5cf07dee7241518951a846f276e120`
+- `shared_evaluation_v1`: `9285211dbf30e3620b5e2aa7594d8bbf77f8e48c8859381720d17e01d063b407`
+
+## 4. Pre-Launch GPU & Gate Verification
+```powershell
 .\.venv-train\Scripts\python.exe -m ml.training.train --exp E01 --preflight-only
+.\.venv-train\Scripts\python.exe -m ml.training.train --exp E05 --preflight-only
 ```
 
----
+## 5. Priority 1 Experiments (Run First — Required for G1 Comparator & Baseline)
+Every run automatically saves `weights/{best,last}.pt`, `resolved_config.yaml`, `dataset_fingerprint.json`, `validation_results.json` (`split='val'` ONLY), `checkpoint_state.json`, and `provenance.json` inside `ml/runs/<exp>/`, leaving historical `runs/stage02b/EXP-A/B/C` untouched:
 
-## 2. Preserved Historical Runs (Do Not Overwrite)
-- `runs/stage02b/EXP-A_*`, `EXP-B_*`, `EXP-C_*` remain intact in `runs/stage02b/`.
-- All new controlled experiments run via `python -m ml.training.train` write into separate `ml/runs/E01_*` .. `ml/runs/E08_*` directories, apply `apply_head_max_det(model, 1000)` automatically, and record provenance + actual completed epochs.
-
----
-
-## 3. Controlled GPU Experiment Queue (`Val`-Only Selection!)
-
-Run strictly in order, checking validation (`val` ONLY — **NEVER** run `test` during selection):
-
-### Experiment 1 — `E01`: COCO-Pretrained YOLO26s-seg Manual Baseline (`640`, `mask_ratio=2`)
 ```powershell
+# E01: COCO-pretrained YOLO26s-seg on manual-only (imgsz=640, mask_ratio=2, max_det=1000, seed=42, batch=4)
 .\.venv-train\Scripts\python.exe -m ml.training.train --exp E01 --device 0
-```
-- **Config:** `ml/configs/experiments/E01_manual_baseline.yaml` (`yolo26s-seg.pt`, `lunar_manual_v1`, `imgsz=640`, `mask_ratio=2`, `epochs=100`, `patience=20`, `batch=4`, `seed=42`, `max_det=1000`, `single_cls=true`, `overlap_mask=false`).
 
-### Experiment 2 — `E05`: Locked Architecture Comparator (`YOLO11s-seg`, `640`, `mask_ratio=2`)
-```powershell
+# E05: Locked YOLO11s-seg comparator under identical budget/seed/dataset
 .\.venv-train\Scripts\python.exe -m ml.training.train --exp E05 --device 0
 ```
-- **Config:** `ml/configs/experiments/E05_comparator_yolo11s.yaml` (`yolo11s-seg.pt`, matched budget/seed/dataset to `E01`; required for **G1** comparator gate).
 
-### Experiment 3 — `E02`: High-Resolution Scale & Mask-Ratio Study (`1024`, `mask_ratio=1`)
+## 6. Subsequent Experiments (`After E01 & E05 Validate Cleanly on val`)
 ```powershell
+# E02: High-res scale & mask-ratio ablation (imgsz=1024, mask_ratio=1, batch=2 w/ OOM backoff)
 .\.venv-train\Scripts\python.exe -m ml.training.train --exp E02 --device 0
-```
-- **Config:** `ml/configs/experiments/E02_highres_1024.yaml` (`yolo26s-seg.pt`, `imgsz=1024`, `mask_ratio=1`, `batch=2` with OOM backoff for `8 GB` VRAM).
 
-### Experiment 4 — `E04`: Two-Stage Low-LR Manual Fine-Tuning (`lr0=0.0002`, `cos_lr=true`)
-```powershell
+# E04: Two-stage low-LR curriculum fine-tuning (Stage 2 lr0=0.0002, cos_lr=true, warmup_epochs=1.0)
 .\.venv-train\Scripts\python.exe -m ml.training.train --exp E04 --device 0
-```
-- **Config:** `ml/configs/experiments/E04_curriculum_finetune.yaml` (Stage 1 `EXP-B` `lr0=0.002` -> Stage 2 `EXP-A` `lr0=0.0002`, `lrf=0.01`, `cos_lr=true`, `warmup_epochs=1.0`, `patience=20`).
 
-### Experiment 5 — `E08`: Higher-Capacity Challenger (`YOLO26m-seg`, `640`, `mask_ratio=2`)
-```powershell
+# E08: Higher-capacity challenger (YOLO26m-seg, imgsz=640, mask_ratio=2, batch=2)
 .\.venv-train\Scripts\python.exe -m ml.training.train --exp E08 --device 0
 ```
-- **Config:** `ml/configs/experiments/E08_challenger_yolo26m.yaml` (`yolo26m-seg.pt`, `imgsz=640`, `batch=2`, `max_det=1000`).
 
----
-
-## 4. Optional Google Colab Fallback
-- Rebuild fresh Colab ZIP from `C:\FILES\LUNARIS`:
-  ```powershell
-  .\.venv-ml\Scripts\python.exe -m ml.training.build_colab_ready
-  ```
-- Upload `COLAB_READY/LUNARIS_TRAINING.ipynb` & `COLAB_READY/LUNARIS_TRAINING_BUNDLE.zip` (note: local `COLAB_READY` ZIP in `C:\FILES\LUNARIS` reflects `idxy` unless rebuilt after teammate dataset reconstruction!). Notebook installs `ml/requirements-colab.txt` and never touches Windows `ml/requirements-lock.txt`.
+*Strict Rule:* Compare all candidates using `validation_results.json` + vector polygon evaluation (`ml/evaluation/metrics.py`) on `val` ONLY. Do not evaluate `test` until final single-winner selection per [INDEPENDENT_EVALUATION_PROTOCOL.md](INDEPENDENT_EVALUATION_PROTOCOL.md).

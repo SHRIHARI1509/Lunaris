@@ -287,6 +287,33 @@ class Stage02ATests(unittest.TestCase):
         )
         self.assertEqual(bench["mean_recall"], 1.0)
 
+    def test_checkpoint_agnostic_detector_profiles_and_exp_c_fallback(self):
+        from ml.inference.engine import DEFAULT_FALLBACK_CHECKPOINT, INFERENCE_PROFILES, LunarBoulderDetector, get_inference_profile
+
+        root = get_repo_root()
+        for pid in ("quick_scan", "precision_scan", "regional_scan"):
+            prof = get_inference_profile(pid)
+            self.assertFalse(prof.scientifically_optimized)
+        self.assertEqual(set(INFERENCE_PROFILES.keys()), {"quick_scan", "precision_scan", "regional_scan"})
+
+        # Test EXP-C fallback path + quick/regional profiles cleanly on synthetic array
+        ckpt = root / DEFAULT_FALLBACK_CHECKPOINT
+        self.assertTrue(ckpt.is_file(), f"Missing EXP-C fallback checkpoint: {ckpt}")
+        det = LunarBoulderDetector(repo_root=root, device="cpu", max_det=1000)
+        syn = np.full((256, 256, 3), 90, dtype=np.uint8)
+        out = det.predict(syn, profile="quick_scan", gsd_m_per_px=0.5)
+        self.assertEqual(out["model_id"], "lunaris-v3-exp-c-yolo26s-seg")
+        self.assertFalse(out["scientifically_optimized"])
+        self.assertEqual(out["profile"]["profile_id"], "quick_scan")
+
+        # Substitute alternative checkpoint path seamlessly without redesigning caller
+        smoke_ckpt = root / "ml/runs/E00_smoke_test_yolo26n/weights/best.pt"
+        if smoke_ckpt.is_file():
+            alt_det = LunarBoulderDetector(checkpoint_path=smoke_ckpt, repo_root=root, model_id="alt-smoke")
+            alt_out = alt_det.predict(syn, profile="regional_scan", gsd_m_per_px=0.5)
+            self.assertEqual(alt_out["model_id"], "alt-smoke")
+            self.assertEqual(alt_out["profile"]["profile_id"], "regional_scan")
+
 
 if __name__ == "__main__":
     unittest.main()

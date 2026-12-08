@@ -33,6 +33,7 @@
 - [docs/handover/CONFIDENCE_CALIBRATION_REPORT.md](docs/handover/CONFIDENCE_CALIBRATION_REPORT.md) — Raw vs Platt/Isotonic ECE calibration analysis
 - [docs/handover/DETECTABILITY_REPORT.md](docs/handover/DETECTABILITY_REPORT.md) — Pixel-size (`1–3`, `>3–5`, `>5–10`, `>10 px`) & physical detectability
 - [docs/handover/GPU_WORKSTATION_GUIDE.md](docs/handover/GPU_WORKSTATION_GUIDE.md) — RTX 5070 primary GPU instructions & optional Colab guide
+- [docs/handover/INDEPENDENT_EVALUATION_PROTOCOL.md](docs/handover/INDEPENDENT_EVALUATION_PROTOCOL.md) — Unexposed post-`EXP-C` evaluation protocol & Apollo 17 separation analysis
 - [docs/handover/STAGE02_COMPLETION_REPORT.md](docs/handover/STAGE02_COMPLETION_REPORT.md) — Detailed Stage 02 readiness & **G1** status
 - [docs/handover/MODEL_ARTIFACT_INVENTORY.md](docs/handover/MODEL_ARTIFACT_INVENTORY.md) — Checksums & locations of all weights, datasets, ZIPs
 - [docs/handover/INTEGRATION_REPORT.md](docs/handover/INTEGRATION_REPORT.md) — Branch consolidation & bug-fix record inside `C:\FILES\LUNARIS`

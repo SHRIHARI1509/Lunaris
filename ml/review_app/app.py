@@ -44,14 +44,44 @@ class ReviewStore:
         self.decisions_path = review_dir / "review_decisions.csv"
         self.progress_path = review_dir / "review_progress.json"
         self.corrections_path = review_dir / "annotation_corrections.json"
+        self.disagreement_queue_path = review_dir / "disagreement_queue.csv"
+        self.tracks_dir = review_dir.parent / "tracks"
+        self.reconciled_dir = self.tracks_dir / "reconciled_v2"
         self.auth = ReviewerAuthManager(review_dir, require_auth=require_auth)
+
+    def _load_reconciled_decisions(self) -> dict[str, dict[str, str]]:
+        dec_path = self.reconciled_dir / "adjudication_decisions.csv"
+        if not dec_path.is_file():
+            return {}
+        latest: dict[str, dict[str, str]] = {}
+        for r in s1b._read_csv(dec_path):
+            img = r.get("image")
+            if img:
+                latest[img] = r
+        return latest
+
+    def _load_disagreement_rows(self, only_high_eval: bool = True) -> dict[str, dict[str, str]]:
+        if not self.disagreement_queue_path.is_file():
+            return {}
+        out: dict[str, dict[str, str]] = {}
+        for r in s1b._read_csv(self.disagreement_queue_path):
+            if only_high_eval and r.get("priority") != "HIGH":
+                continue
+            if r.get("image"):
+                out[r["image"]] = r
+        return out
 
     def list_queue(self, queue_type: str = "", region_group: str = "", only_pending: bool = False) -> list[dict[str, Any]]:
         rows = s1b._read_csv(self.queue_path) if self.queue_path.is_file() else []
         decisions = s1c.load_review_decisions(self.review_dir)
+        disagreement_map = self._load_disagreement_rows(only_high_eval=True) if queue_type == "disagreement_eval" else {}
+        reconciled_map = self._load_reconciled_decisions() if queue_type == "disagreement_eval" else {}
         out = []
         for r in rows:
-            if queue_type == "eval_core_subset":
+            if queue_type == "disagreement_eval":
+                if r["image"] not in disagreement_map:
+                    continue
+            elif queue_type == "eval_core_subset":
                 if r.get("eval_core_subset") != "True":
                     continue
             elif queue_type == "evaluation_val":
@@ -73,14 +103,60 @@ class ReviewStore:
             if region_group and r["region_group"] != region_group:
                 continue
             dec = decisions.get(r["image"])
+            if queue_type == "disagreement_eval":
+                rec = reconciled_map.get(r["image"])
+                if only_pending and rec and rec.get("adjudication_decision") in ("approved_consensus", "corrected_and_reconciled", "excluded_with_reason", "unresolved"):
+                    continue
+                dm = disagreement_map[r["image"]]
+                out.append({
+                    **r,
+                    "existing_decision": dec or None,
+                    "disagreement_metadata": {
+                        "priority": dm.get("priority"),
+                        "disagreement_kind": dm.get("disagreement_kind"),
+                        "local_idxy": {
+                            "decision": dm.get("local_decision"),
+                            "reviewer_id": dm.get("local_reviewer"),
+                            "comments": dm.get("local_comments", ""),
+                            "incomplete_coverage": dm.get("local_incomplete_coverage", ""),
+                            "suspected_missing_boulders": dm.get("local_suspected_missing_boulders", ""),
+                            "questionable_annotations": dm.get("local_questionable_annotations", ""),
+                        },
+                        "github_rix_oxo": {
+                            "decision": dm.get("github_decision"),
+                            "reviewer_id": dm.get("github_reviewer"),
+                            "comments": dm.get("github_comments", ""),
+                            "polygon_corrected": dm.get("github_polygon_corrected") == "True",
+                        },
+                    },
+                    "reconciled_decision": rec or None,
+                })
+                continue
             if only_pending and dec and dec.get("decision") in ("approved", "rejected", "correction_requested", "unresolved"):
                 continue
             out.append({**r, "existing_decision": dec or None})
         return out
 
-    def get_polygons(self, label_rel: str, image: str = "") -> dict[str, Any]:
+    def get_disagreement_progress(self) -> dict[str, Any]:
+        disagreements = self._load_disagreement_rows(only_high_eval=True)
+        reconciled = self._load_reconciled_decisions()
+        total = len(disagreements)
+        adjudicated = sum(1 for img in disagreements if img in reconciled)
+        return {
+            "total_disputed_eval": total,
+            "adjudicated": adjudicated,
+            "pending": max(0, total - adjudicated),
+            "reconciled_dir": str(self.reconciled_dir),
+        }
+
+    def get_polygons(self, label_rel: str, image: str = "", include_reconciled: bool = True) -> dict[str, Any]:
         orig = load_original_polygons(self.extracted_root, label_rel)
         latest_corr = get_latest_polygon_correction(self.review_dir, image) if image else None
+        reconciled_corr = (
+            get_latest_polygon_correction(self.reconciled_dir, image)
+            if (include_reconciled and image and self.reconciled_dir.is_dir())
+            else None
+        )
         return {
             "polygons": orig,
             "corrected_polygons": latest_corr.get("polygons") if latest_corr else None,
@@ -91,7 +167,99 @@ class ReviewStore:
                 "rationale": latest_corr.get("rationale"),
                 "changed_polygons": latest_corr.get("changed_polygons"),
             } if latest_corr else None,
+            "reconciled_polygons": reconciled_corr.get("polygons") if reconciled_corr else None,
+            "latest_reconciled_correction": {
+                "tile_version": reconciled_corr.get("tile_version"),
+                "reviewer_id": reconciled_corr.get("reviewer_id"),
+                "timestamp_utc": reconciled_corr.get("timestamp_utc"),
+                "rationale": reconciled_corr.get("rationale"),
+                "changed_polygons": reconciled_corr.get("changed_polygons"),
+            } if reconciled_corr else None,
         }
+
+    def _require_independent_third_reviewer(self, reviewer_id: str, image: str) -> None:
+        rid = reviewer_id.strip().lower()
+        disagreements = self._load_disagreement_rows(only_high_eval=False)
+        prior_reviewers = {"idxy", "rix", "oxo"}
+        if image in disagreements:
+            for col in ("local_reviewer", "github_reviewer"):
+                val = str(disagreements[image].get(col, "")).strip().lower()
+                if val:
+                    prior_reviewers.add(val)
+        if rid in prior_reviewers:
+            raise ValueError(
+                f"Independent third-reviewer adjudication required: '{reviewer_id}' participated in prior review tracks ({sorted(prior_reviewers)})."
+            )
+
+    def save_reconciled_correction(self, payload: dict[str, Any], session_token: str | None = None) -> dict[str, Any]:
+        verified_id, auth_mode = self.auth.resolve_reviewer(session_token, str(payload.get("reviewer_id", "")))
+        image = str(payload.get("image", "")).strip()
+        self._require_independent_third_reviewer(verified_id, image)
+        self.reconciled_dir.mkdir(parents=True, exist_ok=True)
+        # Ensure review_queue exists in reconciled_dir or pass queue context safely by preserving original review_queue.csv lookup
+        if not (self.reconciled_dir / "review_queue.csv").is_file() and self.queue_path.is_file():
+            (self.reconciled_dir / "review_queue.csv").write_bytes(self.queue_path.read_bytes())
+        return save_polygon_correction(
+            self.extracted_root,
+            self.reconciled_dir,
+            {**payload, "reviewer_id": verified_id, "auth_mode": auth_mode},
+        )
+
+    def adjudicate_disagreement(self, payload: dict[str, Any], session_token: str | None = None) -> dict[str, Any]:
+        verified_id, auth_mode = self.auth.resolve_reviewer(session_token, str(payload.get("reviewer_id", "")))
+        image = str(payload.get("image", "")).strip()
+        if not image:
+            raise ValueError("image path is required.")
+        self._require_independent_third_reviewer(verified_id, image)
+        adj_decision = str(payload.get("adjudication_decision", "")).strip()
+        if adj_decision not in ("approved_consensus", "corrected_and_reconciled", "excluded_with_reason", "unresolved"):
+            raise ValueError(f"Invalid adjudication_decision: {adj_decision}")
+        comments = str(payload.get("comments", "")).strip()
+        if not comments:
+            raise ValueError("Adjudication rationale/comments are required for independent disagreement resolution.")
+
+        disagreements = self._load_disagreement_rows(only_high_eval=False)
+        dm = disagreements.get(image, {})
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.reconciled_dir.mkdir(parents=True, exist_ok=True)
+        reconciled_corr = get_latest_polygon_correction(self.reconciled_dir, image)
+        if adj_decision == "corrected_and_reconciled" and not reconciled_corr:
+            raise ValueError("Save a reconciled polygon correction first before choosing 'corrected_and_reconciled'.")
+
+        fields = [
+            "image", "source_id", "region_group", "proposed_split",
+            "local_decision", "github_decision", "adjudication_decision",
+            "third_reviewer_id", "auth_mode", "adjudicated_utc",
+            "reconciled_tile_version", "reconciled_polygons_sha256", "comments",
+        ]
+        csv_path = self.reconciled_dir / "adjudication_decisions.csv"
+        write_hdr = not csv_path.is_file() or csv_path.stat().st_size == 0
+        row = {
+            "image": image,
+            "source_id": str(payload.get("source_id") or dm.get("source_id", "")),
+            "region_group": str(payload.get("region_group") or dm.get("region_group", "")),
+            "proposed_split": str(payload.get("proposed_split") or dm.get("proposed_split", "")),
+            "local_decision": dm.get("local_decision", ""),
+            "github_decision": dm.get("github_decision", ""),
+            "adjudication_decision": adj_decision,
+            "third_reviewer_id": verified_id,
+            "auth_mode": auth_mode,
+            "adjudicated_utc": now_utc,
+            "reconciled_tile_version": str(reconciled_corr.get("tile_version", "")) if reconciled_corr else "",
+            "reconciled_polygons_sha256": str(reconciled_corr.get("polygons_sha256", "")) if reconciled_corr else "",
+            "comments": comments,
+        }
+        with csv_path.open("a", encoding="utf-8", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=fields)
+            if write_hdr:
+                w.writeheader()
+            w.writerow(row)
+        append_audit_event(self.reconciled_dir, {
+            "event": "third_reviewer_adjudication",
+            "timestamp_utc": now_utc,
+            **row,
+        })
+        return {"adjudication": row, "disagreement_progress": self.get_disagreement_progress()}
 
     def save_correction(self, payload: dict[str, Any], session_token: str | None = None) -> dict[str, Any]:
         verified_id, auth_mode = self.auth.resolve_reviewer(session_token, str(payload.get("reviewer_id", "")))
@@ -272,6 +440,7 @@ def make_handler(store: ReviewStore):
                     "items": items,
                     "groups": groups,
                     "progress": s1c.compute_review_progress(store.review_dir),
+                    "disagreement_progress": store.get_disagreement_progress(),
                 })
                 return
 
@@ -318,6 +487,8 @@ def make_handler(store: ReviewStore):
                 "/api/correction",
                 "/api/no_change_adjudication",
                 "/api/confirm_no_change",
+                "/api/adjudicate",
+                "/api/adjudicate/correction",
                 "/api/login",
                 "/api/logout",
             ):
@@ -341,7 +512,11 @@ def make_handler(store: ReviewStore):
                         extra_headers=[("Set-Cookie", "lunaris_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")],
                     )
                     return
-                if parsed.path == "/api/correction":
+                if parsed.path == "/api/adjudicate/correction":
+                    res = store.save_reconciled_correction(payload, session_token=token)
+                elif parsed.path == "/api/adjudicate":
+                    res = store.adjudicate_disagreement(payload, session_token=token)
+                elif parsed.path == "/api/correction":
                     res = store.save_correction(payload, session_token=token)
                 elif parsed.path == "/api/no_change_adjudication":
                     res = store.save_no_change_adjudication(payload, session_token=token)
