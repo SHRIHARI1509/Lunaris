@@ -176,6 +176,43 @@ def _execute_geo_action_inprocess(action: str, payload: dict[str, Any]) -> dict[
                 "count": int(src.count),
             }
 
+    if action == "write_geotiff":
+        from affine import Affine
+
+        out_path = Path(payload["out_path"])
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        npz_path = Path(payload["array_npz_path"])
+        with np.load(npz_path) as npz:
+            arr = npz["array"].copy()
+        if arr.ndim == 2:
+            arr = arr[np.newaxis, :, :]
+        count, height, width = arr.shape
+        transform = Affine(*payload["transform"][:6])
+        crs = rasterio.crs.CRS.from_wkt(payload["crs_wkt"]) if payload.get("crs_wkt") else None
+        nodata = payload.get("nodata")
+        tags = {str(k): str(v) for k, v in (payload.get("tags") or {}).items()}
+        with rasterio.open(
+            out_path,
+            "w",
+            driver="GTiff",
+            height=height,
+            width=width,
+            count=count,
+            dtype=str(arr.dtype),
+            crs=crs,
+            transform=transform,
+            nodata=nodata,
+            compress="LZW",
+        ) as dst:
+            dst.write(arr)
+            dst.update_tags(AREA_OR_POINT="Area", **tags)
+        raw_bytes = out_path.read_bytes()
+        return {
+            "out_path": str(out_path),
+            "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+            "file_size_bytes": len(raw_bytes),
+        }
+
     raise ValueError(f"Unknown geo_bridge action: {action}")
 
 
