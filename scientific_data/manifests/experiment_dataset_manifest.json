@@ -7,8 +7,23 @@
     "quarantined"
   ],
   "provenance_note": "Cold-spot sources (Zenodo 14250970 coldspots/) contain a mix of manual and DL-predicted polygons; source-level provenance is recorded as model_assisted without fabricating instance-level provenance.",
+  "training_approval_policy": {
+    "evaluation_val_test": "strict_tile_level_human_approval",
+    "exp_a_manual_train": "verified_published_manual_provenance_and_approved_license",
+    "exp_b_c_coldspot_train": "verified_model_assisted_provenance_and_full_94_tile_sample_qa"
+  },
+  "coldspot_sample_qa": {
+    "empty_10_total": 10,
+    "empty_10_approved": 10,
+    "stratified_total": 84,
+    "stratified_approved": 84,
+    "passed": true
+  },
+  "train_manual_eligible_tiles": 553,
+  "train_coldspot_eligible_tiles": 4026,
   "lunar_tile_provenance_counts": {
-    "published_manual": 651,
+    "independently_reviewed_manual": 98,
+    "published_manual": 553,
     "model_assisted": 4016,
     "unknown_or_unresolved": 10,
     "quarantined": 1
@@ -21,10 +36,10 @@
       "quarantined": 1
     },
     "val": {
-      "published_manual": 44
+      "independently_reviewed_manual": 44
     },
     "test": {
-      "published_manual": 54
+      "independently_reviewed_manual": 54
     }
   },
   "shared_evaluation": {
@@ -40,9 +55,9 @@
     ],
     "val_clean_tiles": 44,
     "test_clean_tiles": 54,
-    "val_independently_reviewed_tiles": 0,
-    "test_independently_reviewed_tiles": 0,
-    "approved_for_evaluation": false
+    "val_independently_reviewed_tiles": 44,
+    "test_independently_reviewed_tiles": 54,
+    "approved_for_evaluation": true
   },
   "experiments": {
     "EXP-A": {
@@ -62,7 +77,7 @@
         "train": 553,
         "test": 54
       },
-      "approved_for_training": false
+      "approved_for_training": true
     },
     "EXP-B": {
       "name": "lunar_mixed_v1",
@@ -123,14 +138,14 @@
         "train": 4579,
         "test": 54
       },
-      "approved_for_training": false
+      "approved_for_training": true
     },
     "EXP-C": {
       "name": "lunar_finetune_v1",
       "description": "Two-stage curriculum: Stage 1 pretrain on approved mixed-provenance (EXP-B); Stage 2 fine-tune on manual-only (EXP-A); shared val/test.",
       "stage1_source": "EXP-B",
       "stage2_source": "EXP-A",
-      "approved_for_training": false
+      "approved_for_training": true
     }
   }
 }

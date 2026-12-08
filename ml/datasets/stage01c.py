@@ -358,11 +358,93 @@ def optimize_geographic_split_v2(
 
 
 def load_review_decisions(review_dir: Path) -> dict[str, dict[str, str]]:
-    """Load persisted human tile review decisions keyed by image relative path."""
+    """Load persisted human tile review decisions keyed by image relative path (latest per tile)."""
     dec_path = review_dir / "review_decisions.csv"
     if not dec_path.is_file():
         return {}
-    return {r["image"]: r for r in s1b._read_csv(dec_path) if r.get("image")}
+    latest: dict[str, dict[str, str]] = {}
+    for r in s1b._read_csv(dec_path):
+        img = r.get("image")
+        if not img:
+            continue
+        prev = latest.get(img)
+        if prev is None or (r.get("reviewed_utc", "") >= prev.get("reviewed_utc", "")):
+            latest[img] = r
+    return latest
+
+
+def append_review_decision(review_dir: Path, entry: dict[str, str]) -> None:
+    """Append a single decision row to review_decisions.csv without modifying existing rows."""
+    review_dir.mkdir(parents=True, exist_ok=True)
+    dec_path = review_dir / "review_decisions.csv"
+    write_header = not dec_path.is_file() or dec_path.stat().st_size == 0
+    with dec_path.open("a", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=REVIEW_DECISION_FIELDS, extrasaction="ignore")
+        if write_header:
+            writer.writeheader()
+        writer.writerow({k: entry.get(k, "") for k in REVIEW_DECISION_FIELDS})
+
+
+def _load_no_change_records(
+    review_dir: Path,
+) -> tuple[set[str], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Return (images_with_no_change_adj, latest_adj_by_image, latest_conf_by_image)."""
+    corrs_path = review_dir / "annotation_corrections.json"
+    if not corrs_path.is_file():
+        return set(), {}, {}
+    try:
+        raw = json.loads(corrs_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set(), {}, {}
+    adj_imgs: set[str] = set()
+    latest_adj: dict[str, dict[str, Any]] = {}
+    latest_conf: dict[str, dict[str, Any]] = {}
+    for c in raw:
+        img = c.get("image")
+        if not img:
+            continue
+        rt = c.get("record_type")
+        if rt == "no_change_adjudication":
+            adj_imgs.add(img)
+            latest_adj[img] = c
+        elif rt == "no_change_confirmation":
+            latest_conf[img] = c
+    return adj_imgs, latest_adj, latest_conf
+
+
+def _is_approved_decision_verified(
+    img: str,
+    dec: dict[str, str] | None,
+    review_dir: Path,
+    extracted_root: Path | None = None,
+    no_change_cache: tuple[set[str], dict[str, dict[str, Any]], dict[str, dict[str, Any]]] | None = None,
+) -> bool:
+    """Verify a tile's decision is approved and, if no-change adjudicated, independently confirmed."""
+    if not dec or not dec.get("reviewer_id", "").strip():
+        return False
+    dec_val = dec.get("decision")
+    if dec_val not in APPROVED_DECISIONS:
+        return False
+    adj_imgs, latest_adj, latest_conf = (
+        no_change_cache if no_change_cache is not None else _load_no_change_records(review_dir)
+    )
+    if dec_val == "approved_no_change" or img in adj_imgs:
+        adj = latest_adj.get(img)
+        conf = latest_conf.get(img)
+        if not adj or not conf:
+            return False
+        if extracted_root is not None and extracted_root.is_dir():
+            from ml.review_app.corrections import has_valid_confirmed_no_change
+
+            return has_valid_confirmed_no_change(extracted_root, review_dir, img)
+        return (
+            conf.get("adjudication_revision") == adj.get("revision")
+            and conf.get("outcome") == "approved_no_change"
+            and conf.get("auth_mode") == "authenticated_session"
+            and bool(str(conf.get("reviewer_id", "")).strip())
+            and str(conf.get("reviewer_id", "")).strip().lower() != str(adj.get("reviewer_id", "")).strip().lower()
+        )
+    return True
 
 
 def tile_provenance_category(
@@ -370,6 +452,9 @@ def tile_provenance_category(
     sub_collection: str,
     quarantined_set: set[str],
     decisions: dict[str, dict[str, str]],
+    review_dir: Path | None = None,
+    extracted_root: Path | None = None,
+    no_change_cache: tuple[set[str], dict[str, dict[str, Any]], dict[str, dict[str, Any]]] | None = None,
 ) -> str:
     """Assign explicit provenance category without fabricating instance-level provenance."""
     img = row["image"]
@@ -377,7 +462,10 @@ def tile_provenance_category(
     if img in quarantined_set or (dec and dec.get("decision") == "rejected"):
         return "quarantined"
     if sub_collection == "moon_manual":
-        if dec and dec.get("decision") == "approved" and dec.get("reviewer_id"):
+        if review_dir is not None:
+            if _is_approved_decision_verified(img, dec, review_dir, extracted_root, no_change_cache):
+                return "independently_reviewed_manual"
+        elif dec and dec.get("decision") in APPROVED_DECISIONS and dec.get("reviewer_id"):
             return "independently_reviewed_manual"
         return "published_manual"
     if sub_collection == "coldspots":
@@ -387,19 +475,136 @@ def tile_provenance_category(
     return "unknown_or_unresolved"
 
 
+def _coldspot_sample_qa_status(
+    review_dir: Path,
+    extracted_root: Path | None = None,
+    no_change_cache: tuple[set[str], dict[str, dict[str, Any]], dict[str, dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Verify all sampled coldspot quality-review tiles (coldspot_empty_10 & coldspot_stratified) are approved."""
+    q_path = review_dir / "review_queue.csv"
+    if not q_path.is_file():
+        return {
+            "empty_10_total": 0,
+            "empty_10_approved": 0,
+            "stratified_total": 0,
+            "stratified_approved": 0,
+            "passed": False,
+        }
+    queue_rows = s1b._read_csv(q_path)
+    decisions = load_review_decisions(review_dir)
+    if no_change_cache is None:
+        no_change_cache = _load_no_change_records(review_dir)
+
+    corrs_path = review_dir / "annotation_corrections.json"
+    latest_corr_by_img: dict[str, dict[str, Any]] = {}
+    if corrs_path.is_file():
+        try:
+            for c in json.loads(corrs_path.read_text(encoding="utf-8")):
+                if c.get("record_type") == "polygon_correction" and c.get("image"):
+                    latest_corr_by_img[c["image"]] = c
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    def _sample_ok(img: str) -> bool:
+        dec = decisions.get(img)
+        if not _is_approved_decision_verified(img, dec, review_dir, extracted_root, no_change_cache):
+            return False
+        corr = latest_corr_by_img.get(img)
+        if corr is not None:
+            author = str(corr.get("reviewer_id", "")).strip()
+            if author and dec["reviewer_id"].strip().lower() == author.lower():
+                return False
+            overlay_path = (review_dir / corr["overlay_file"]).resolve()
+            if not overlay_path.is_file():
+                return False
+            if corr.get("polygons_sha256") and s1.digest(overlay_path) != corr["polygons_sha256"]:
+                return False
+        return True
+
+    empty_rows = [r for r in queue_rows if r.get("queue_type") == "coldspot_empty_10"]
+    strat_rows = [r for r in queue_rows if r.get("queue_type") == "coldspot_stratified"]
+    empty_app = sum(1 for r in empty_rows if _sample_ok(r["image"]))
+    strat_app = sum(1 for r in strat_rows if _sample_ok(r["image"]))
+    passed = (
+        (len(empty_rows) + len(strat_rows)) > 0
+        and empty_app == len(empty_rows)
+        and strat_app == len(strat_rows)
+    )
+    return {
+        "empty_10_total": len(empty_rows),
+        "empty_10_approved": empty_app,
+        "stratified_total": len(strat_rows),
+        "stratified_approved": strat_app,
+        "passed": passed,
+    }
+
+
+def is_tile_eligible_for_export(
+    row: dict[str, str],
+    sub_collection: str,
+    split: str,
+    rev_rows: dict[str, dict[str, str]],
+    quarantined_set: set[str],
+    decisions: dict[str, dict[str, str]],
+    review_dir: Path,
+    extracted_root: Path | None = None,
+    no_change_cache: tuple[set[str], dict[str, dict[str, Any]], dict[str, dict[str, Any]]] | None = None,
+) -> tuple[bool, str, str]:
+    """Canonical Option B eligibility check. Returns (eligible, provenance_category, reason)."""
+    img = row["image"]
+    sid = row["source_id"]
+    prov = tile_provenance_category(
+        row, sub_collection, quarantined_set, decisions,
+        review_dir=review_dir, extracted_root=extracted_root, no_change_cache=no_change_cache,
+    )
+    if img in quarantined_set or prov == "quarantined":
+        return False, prov, "quarantined_or_rejected"
+    if rev_rows.get(sid, {}).get("license_review") != "approved":
+        return False, prov, "license_not_approved"
+
+    dec = decisions.get(img)
+    if split in ("val", "test"):
+        if sub_collection != "moon_manual":
+            return False, prov, "non_manual_in_eval"
+        if not _is_approved_decision_verified(img, dec, review_dir, extracted_root, no_change_cache):
+            return False, prov, "eval_tile_unapproved"
+        return True, prov, "eval_approved"
+
+    if split == "train":
+        if dec and dec.get("decision") in ("rejected", "unresolved", "correction_requested"):
+            return False, prov, f"train_tile_{dec.get('decision')}"
+        if sub_collection == "moon_manual":
+            if prov not in ("published_manual", "independently_reviewed_manual"):
+                return False, prov, f"invalid_manual_provenance:{prov}"
+            return True, prov, "train_manual_provenance_verified"
+        if sub_collection == "coldspots":
+            if prov not in ("model_assisted", "unknown_or_unresolved"):
+                return False, prov, f"invalid_coldspot_provenance:{prov}"
+            return True, prov, "train_coldspot_provenance_verified"
+        return False, prov, f"unsupported_sub_collection:{sub_collection}"
+
+    return False, prov, f"unsupported_split:{split}"
+
+
 def build_experiment_manifest(
     manifest_dir: Path,
     review_dir: Path,
+    extracted_root: Path | None = None,
 ) -> dict[str, Any]:
     """Task 2: Build provenance-separated manifests for EXP-A, EXP-B, EXP-C."""
     tile_rows = s1b._read_csv(manifest_dir / "tile_audit.csv")
     cls_map = {r["source_id"]: r for r in s1b._read_csv(manifest_dir / "source_classification.csv")}
     v2_groups = s1b._read_csv(manifest_dir / "geographic_groups_v2.csv")
+    rev_rows = {r["source_id"]: r for r in s1b._read_csv(manifest_dir / "source_review.csv")}
     quarantined = {
         r["image"] for r in s1b._read_csv(manifest_dir / "quarantine_manifest.csv")
         if r["action"].startswith("quarantine")
     }
     decisions = load_review_decisions(review_dir)
+    no_change_cache = _load_no_change_records(review_dir)
+    if extracted_root is None:
+        cand = manifest_dir.parent.parent / "extracted" / "bouldering2024"
+        extracted_root = cand if cand.is_dir() else (manifest_dir.parent.parent / "extracted")
 
     sid_to_group_split: dict[str, tuple[str, str]] = {}
     for g in v2_groups:
@@ -411,8 +616,8 @@ def build_experiment_manifest(
     exp_a_tiles = Counter()
     exp_b_tiles = Counter()
     eval_approved = Counter()
-    train_manual_approved = 0
-    train_coldspot_approved = 0
+    train_manual_eligible = 0
+    train_coldspot_eligible = 0
 
     for row in tile_rows:
         sid = row["source_id"]
@@ -420,36 +625,44 @@ def build_experiment_manifest(
         if not cls or cls["body"] != "moon":
             continue
         sub = cls["sub_collection"]
-        prov = tile_provenance_category(row, sub, quarantined, decisions)
-        prov_counts[prov] += 1
         _, split = sid_to_group_split[sid]
+        eligible, prov, _ = is_tile_eligible_for_export(
+            row, sub, split, rev_rows, quarantined, decisions,
+            review_dir, extracted_root=extracted_root, no_change_cache=no_change_cache,
+        )
+        prov_counts[prov] += 1
         by_split_prov[split][prov] += 1
         if prov == "quarantined":
             continue
         if sub == "moon_manual" and split == "train":
             exp_a_tiles["train"] += 1
             exp_b_tiles["train"] += 1
-            if prov == "independently_reviewed_manual":
-                train_manual_approved += 1
+            if eligible:
+                train_manual_eligible += 1
         elif sub == "coldspots" and split == "train":
             exp_b_tiles["train"] += 1
-            dec = decisions.get(row["image"])
-            if dec and dec.get("decision") == "approved" and dec.get("reviewer_id"):
-                train_coldspot_approved += 1
+            if eligible:
+                train_coldspot_eligible += 1
         elif split in ("val", "test"):
             exp_a_tiles[split] += 1
             exp_b_tiles[split] += 1
-            if prov == "independently_reviewed_manual":
+            if eligible and prov == "independently_reviewed_manual":
                 eval_approved[split] += 1
 
+    coldspot_qa = _coldspot_sample_qa_status(review_dir, extracted_root, no_change_cache)
     shared_eval_ready = (
         eval_approved["val"] > 0
         and eval_approved["val"] == exp_a_tiles["val"]
         and eval_approved["test"] > 0
         and eval_approved["test"] == exp_a_tiles["test"]
     )
-    exp_a_ready = shared_eval_ready and train_manual_approved == exp_a_tiles["train"] and exp_a_tiles["train"] > 0
-    exp_b_ready = exp_a_ready and train_coldspot_approved > 0
+    exp_a_ready = shared_eval_ready and train_manual_eligible == exp_a_tiles["train"] and exp_a_tiles["train"] > 0
+    exp_b_ready = (
+        exp_a_ready
+        and train_coldspot_eligible == (exp_b_tiles["train"] - exp_a_tiles["train"])
+        and train_coldspot_eligible > 0
+        and coldspot_qa["passed"]
+    )
 
     manifest = {
         "provenance_categories": list(PROVENANCE_CATEGORIES),
@@ -457,6 +670,14 @@ def build_experiment_manifest(
             "Cold-spot sources (Zenodo 14250970 coldspots/) contain a mix of manual and DL-predicted polygons; "
             "source-level provenance is recorded as model_assisted without fabricating instance-level provenance."
         ),
+        "training_approval_policy": {
+            "evaluation_val_test": "strict_tile_level_human_approval",
+            "exp_a_manual_train": "verified_published_manual_provenance_and_approved_license",
+            "exp_b_c_coldspot_train": "verified_model_assisted_provenance_and_full_94_tile_sample_qa",
+        },
+        "coldspot_sample_qa": coldspot_qa,
+        "train_manual_eligible_tiles": train_manual_eligible,
+        "train_coldspot_eligible_tiles": train_coldspot_eligible,
         "lunar_tile_provenance_counts": dict(prov_counts),
         "by_split_provenance_counts": {s: dict(by_split_prov[s]) for s in s1.SPLITS},
         "shared_evaluation": {
@@ -696,18 +917,38 @@ def build_review_queues(
     }
 
 
-def compute_review_progress(review_dir: Path) -> dict[str, Any]:
+APPROVED_DECISIONS = ("approved", "approved_no_change", "corrected_and_approved")
+
+
+def compute_review_progress(review_dir: Path, extracted_root: Path | None = None) -> dict[str, Any]:
     """Compute real review progress from review_queue.csv and review_decisions.csv."""
     queue_rows = s1b._read_csv(review_dir / "review_queue.csv") if (review_dir / "review_queue.csv").is_file() else []
     decisions = load_review_decisions(review_dir)
-    by_type: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "reviewed": 0, "approved": 0, "rejected": 0, "correction_requested": 0, "pending": 0})
+    no_change_cache = _load_no_change_records(review_dir)
+    by_type: dict[str, dict[str, int]] = defaultdict(
+        lambda: {
+            "total": 0,
+            "reviewed": 0,
+            "approved": 0,
+            "rejected": 0,
+            "correction_requested": 0,
+            "unresolved": 0,
+            "pending": 0,
+        }
+    )
     for q in queue_rows:
         qt = q["queue_type"]
         by_type[qt]["total"] += 1
         d = decisions.get(q["image"])
-        if d and d.get("decision") in ("approved", "rejected", "correction_requested") and d.get("reviewer_id"):
+        dec_val = d.get("decision") if d else None
+        if d and dec_val in APPROVED_DECISIONS and _is_approved_decision_verified(
+            q["image"], d, review_dir, extracted_root, no_change_cache
+        ):
             by_type[qt]["reviewed"] += 1
-            by_type[qt][d["decision"]] += 1
+            by_type[qt]["approved"] += 1
+        elif d and dec_val in ("rejected", "correction_requested", "unresolved") and d.get("reviewer_id"):
+            by_type[qt]["reviewed"] += 1
+            by_type[qt][dec_val] += 1
         else:
             by_type[qt]["pending"] += 1
 
@@ -720,6 +961,7 @@ def compute_review_progress(review_dir: Path) -> dict[str, Any]:
         "approved": sum(v["approved"] for v in by_type.values()),
         "rejected": sum(v["rejected"] for v in by_type.values()),
         "correction_requested": sum(v["correction_requested"] for v in by_type.values()),
+        "unresolved": sum(v["unresolved"] for v in by_type.values()),
         "by_queue_type": dict(by_type),
     }
 
@@ -741,6 +983,7 @@ def export_approved_experiments(
         if r["action"].startswith("quarantine")
     }
     decisions = load_review_decisions(review_dir)
+    no_change_cache = _load_no_change_records(review_dir)
 
     sid_to_group_split: dict[str, tuple[str, str]] = {}
     for g in v2_groups:
@@ -774,12 +1017,12 @@ def export_approved_experiments(
             if split == "train":
                 if not include_train or sub not in include_train_subs:
                     continue
-            prov = tile_provenance_category(row, sub, quarantined, decisions)
-            dec = decisions.get(row["image"])
-            if not dec or dec.get("decision") != "approved" or not dec.get("reviewer_id"):
-                raise ValueError(f"Unapproved tile blocked from {target_name}: {row['image']}")
-            if rev_rows[sid]["license_review"] != "approved":
-                raise ValueError(f"License not approved for {sid}")
+            eligible, prov, reason = is_tile_eligible_for_export(
+                row, sub, split, rev_rows, quarantined, decisions,
+                review_dir, extracted_root=extracted_root, no_change_cache=no_change_cache,
+            )
+            if not eligible:
+                raise ValueError(f"Unapproved tile blocked from {target_name}: {row['image']} ({reason})")
             if group_splits.setdefault(rg, split) != split:
                 raise ValueError(f"Region leakage detected: {rg}")
             h = row["image_sha256"]
@@ -790,6 +1033,9 @@ def export_approved_experiments(
                 p = (extracted_root / row[k]).resolve()
                 if not p.is_relative_to(extracted_root.resolve()) or s1.digest(p) != row[hk]:
                     raise ValueError(f"Input integrity mismatch since audit: {p}")
+            _, lbl_errors = s1.labels((extracted_root / row["label"]).resolve())
+            if lbl_errors:
+                raise ValueError(f"Invalid YOLO label geometry/format in {row['label']}: {lbl_errors[:3]}")
             selected.append((row, split, rg, prov))
 
         if not selected:
@@ -798,6 +1044,13 @@ def export_approved_experiments(
             shutil.rmtree(target)
         target.mkdir(parents=True)
         try:
+            corrs_path = review_dir / "annotation_corrections.json"
+            corr_raw = json.loads(corrs_path.read_text(encoding="utf-8")) if corrs_path.is_file() else []
+            latest_corr_by_img: dict[str, dict[str, Any]] = {}
+            for c in corr_raw:
+                if c.get("record_type") == "polygon_correction" and c.get("image"):
+                    latest_corr_by_img[c["image"]] = c
+
             manifest_rows = []
             counts = Counter()
             grp_sets = defaultdict(set)
@@ -806,6 +1059,33 @@ def export_approved_experiments(
             for i, (row, split, rg, prov) in enumerate(selected):
                 img = extracted_root / row["image"]
                 lbl = extracted_root / row["label"]
+                dec = decisions.get(row["image"])
+                latest_corr = latest_corr_by_img.get(row["image"])
+                label_source = "original_extracted"
+                export_lbl_sha = row["label_sha256"]
+                corr_rev = ""
+                corr_author = ""
+                if latest_corr is not None:
+                    corr_author = str(latest_corr.get("reviewer_id", "")).strip()
+                    dec_rev = dec["reviewer_id"].strip() if dec else ""
+                    if not dec_rev or (corr_author and dec_rev.lower() == corr_author.lower()):
+                        raise ValueError(
+                            f"Self-approved or unreviewed correction blocked from {target_name}: {row['image']} "
+                            f"(author={corr_author}, reviewer={dec_rev})"
+                        )
+                    overlay_path = (review_dir / latest_corr["overlay_file"]).resolve()
+                    if not overlay_path.is_file():
+                        raise ValueError(f"Missing approved correction overlay: {overlay_path}")
+                    _, ov_errors = s1.labels(overlay_path)
+                    if ov_errors:
+                        raise ValueError(f"Invalid correction overlay label {overlay_path}: {ov_errors[:3]}")
+                    lbl = overlay_path
+                    export_lbl_sha = s1.digest(lbl)
+                    if latest_corr.get("polygons_sha256") and export_lbl_sha != latest_corr["polygons_sha256"]:
+                        raise ValueError(f"Correction overlay SHA-256 mismatch: {overlay_path}")
+                    label_source = f"corrected_overlay_v{latest_corr['tile_version']}"
+                    corr_rev = str(latest_corr.get("revision", ""))
+
                 name = f"{i:06d}_{img.stem}"
                 ip = target / split / "images" / (name + img.suffix.lower())
                 lp = target / split / "labels" / (name + ".txt")
@@ -816,12 +1096,14 @@ def export_approved_experiments(
                 counts[split] += 1
                 grp_sets[split].add(rg)
                 prov_sets[prov] += 1
-                dec = decisions[row["image"]]
                 approvals.append({
                     "image": row["image"],
-                    "reviewer_id": dec["reviewer_id"],
-                    "reviewed_utc": dec["reviewed_utc"],
-                    "decision": dec["decision"],
+                    "reviewer_id": dec["reviewer_id"] if dec else "source_provenance_verified",
+                    "reviewed_utc": dec["reviewed_utc"] if dec else "",
+                    "decision": dec["decision"] if dec else f"provenance:{prov}",
+                    "label_source": label_source,
+                    "correction_author": corr_author or None,
+                    "correction_revision": corr_rev or None,
                 })
                 manifest_rows.append({
                     **row,
@@ -830,6 +1112,9 @@ def export_approved_experiments(
                     "provenance": prov,
                     "gsd_m_per_px": rev_rows[row["source_id"]]["gsd_m_per_px"],
                     "export_image": ip.relative_to(target).as_posix(),
+                    "label_source": label_source,
+                    "export_label_sha256": export_lbl_sha,
+                    "correction_revision": corr_rev,
                 })
 
             yaml_dict = {"path": target.resolve().as_posix(), "names": {0: "boulder"}}
@@ -950,7 +1235,7 @@ def run_stage01c(
 ) -> dict[str, Any]:
     """Execute full Stage 01C pipeline."""
     v2_rows, v2_report, comparison = optimize_geographic_split_v2(extracted_root, manifest_dir, meta_dir, seed=seed)
-    exp_manifest = build_experiment_manifest(manifest_dir, review_dir)
+    exp_manifest = build_experiment_manifest(manifest_dir, review_dir, extracted_root=extracted_root)
     queue_summary = build_review_queues(extracted_root, manifest_dir, review_dir, seed=seed)
     export_res = export_approved_experiments(extracted_root, manifest_dir, review_dir, prepared_base)
     g0_report = evaluate_g0_readiness_v2(

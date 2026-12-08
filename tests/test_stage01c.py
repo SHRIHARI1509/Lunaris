@@ -151,7 +151,7 @@ class Stage01CTests(unittest.TestCase):
             root = Path(tmp)
             extracted, manifests, meta, review, prepared, apollo = _make_stage01c_fixture(root)
             s1c.run_stage01c(extracted, manifests, meta, review, prepared, apollo, seed=42)
-            store = ReviewStore(extracted, review)
+            store = ReviewStore(extracted, review, require_auth=False)
 
             # Reject missing reviewer_id
             with self.assertRaises(ValueError):
@@ -210,10 +210,232 @@ class Stage01CTests(unittest.TestCase):
         self.assertEqual(meta["rasters"]["orthomosaic"]["width"], 840)
         self.assertEqual(meta["rasters"]["dem"]["width"], 252)
 
-        # Ensure real workspace unreviewed export remains blocked
-        res = s1c.export_approved_experiments()
-        self.assertEqual(res["exported"], [])
-        self.assertIn("shared_evaluation_v1", res["blocked"])
+        # Verify export gate state without rewriting existing live prepared exports
+        exp_m = s1b._read_json(s1c.MANIFEST_DIR / "experiment_dataset_manifest.json")
+        if exp_m["shared_evaluation"]["approved_for_evaluation"]:
+            self.assertTrue((s1c.PREPARED_BASE / "shared_evaluation_v1/data.yaml").is_file())
+        else:
+            res = s1c.export_approved_experiments()
+            self.assertEqual(res["exported"], [])
+            self.assertIn("shared_evaluation_v1", res["blocked"])
+
+    def test_stage01c_consumes_approved_correction_overlay_and_g0_validates_export(self):
+        from ml.review_app.corrections import save_polygon_correction
+        from ml.training.stage02a_audit import audit_prepared_dataset_integrity
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            extracted, manifests, meta, review, prepared, apollo = _make_stage01c_fixture(root)
+            s1c.run_stage01c(extracted, manifests, meta, review, prepared, apollo, seed=42)
+            store = ReviewStore(extracted, review, require_auth=False)
+
+            tile_rows = s1b._read_csv(manifests / "tile_audit.csv")
+            v2_groups = s1b._read_csv(manifests / "geographic_groups_v2.csv")
+            sid_split = {s.strip(): g["proposed_split"] for g in v2_groups for s in g["source_ids"].split(";")}
+            sid_grp = {s.strip(): g["region_group"] for g in v2_groups for s in g["source_ids"].split(";")}
+
+            # Pick a validation tile and submit a versioned polygon correction by author_a
+            val_row = next(r for r in tile_rows if sid_split[r["source_id"]] == "val")
+            orig_text = (extracted / val_row["label"]).read_text(encoding="utf-8")
+            corr_pts = [[0.15, 0.15], [0.65, 0.15], [0.65, 0.65], [0.15, 0.65]]
+            corr = save_polygon_correction(
+                extracted,
+                review,
+                {
+                    "image": val_row["image"],
+                    "reviewer_id": "author_a",
+                    "rationale": "Expanded boulder boundary after inspection",
+                    "polygons": [{"class_id": 0, "points": corr_pts}],
+                },
+            )
+            expected_sha = corr["correction"]["polygons_sha256"]
+            # Original extracted label remains untouched
+            self.assertEqual((extracted / val_row["label"]).read_text(encoding="utf-8"), orig_text)
+
+            # Second independent reviewer_b approves all tiles (author_a blocked on corrected tile)
+            with self.assertRaisesRegex(ValueError, "Independent review violation"):
+                store.record_decision({
+                    "image": val_row["image"], "source_id": val_row["source_id"],
+                    "region_group": sid_grp[val_row["source_id"]], "proposed_split": "val",
+                    "decision": "approved", "reviewer_id": "author_a", "allow_update": True,
+                })
+
+            for row in tile_rows:
+                store.record_decision({
+                    "image": row["image"],
+                    "source_id": row["source_id"],
+                    "region_group": sid_grp[row["source_id"]],
+                    "proposed_split": sid_split[row["source_id"]],
+                    "decision": "approved",
+                    "reviewer_id": "reviewer_b",
+                    "allow_update": row["image"] == val_row["image"],
+                    "comments": "Independent 2nd review approved",
+                })
+
+            s1c.build_experiment_manifest(manifests, review)
+            export_res = s1c.export_approved_experiments(extracted, manifests, review, prepared)
+            self.assertEqual(
+                set(export_res["exported"]),
+                {"shared_evaluation_v1", "lunar_manual_v1", "lunar_mixed_v1", "lunar_finetune_v1"},
+            )
+
+            # Verify shared_evaluation_v1 exported the corrected overlay, not the stale original
+            shared_dir = prepared / "shared_evaluation_v1"
+            shared_manifest = s1b._read_csv(shared_dir / "manifest.csv")
+            exp_val_row = next(r for r in shared_manifest if r["image"] == val_row["image"])
+            self.assertEqual(exp_val_row["label_source"], "corrected_overlay_v1")
+            self.assertEqual(exp_val_row["export_label_sha256"], expected_sha)
+            exp_lbl_path = shared_dir / "val/labels" / (Path(exp_val_row["export_image"]).stem + ".txt")
+            self.assertEqual(s1.digest(exp_lbl_path), expected_sha)
+
+            # Verify Stage 02A integrity audit passes on all 4 exported datasets
+            for ds_name in ("shared_evaluation_v1", "lunar_manual_v1", "lunar_mixed_v1", "lunar_finetune_v1"):
+                integ = audit_prepared_dataset_integrity(prepared / ds_name)
+                self.assertTrue(integ["passed"], msg=f"{ds_name} failed integrity: {integ}")
+
+            # Verify G0 passes when apollo validation_report.json is present
+            (apollo / "validation_report.json").write_text(
+                json.dumps({"valid": True, "native_resolutions_preserved": True, "disjoint_from_bouldering2024": True}),
+                encoding="utf-8",
+            )
+            g0 = s1c.evaluate_g0_readiness_v2(manifests, meta, review, prepared, apollo, tests_passed=True)
+            self.assertTrue(g0["checks"]["5_independent_evaluation_annotation_review"])
+            self.assertTrue(g0["checks"]["8_successful_approved_dataset_export"])
+            self.assertTrue(g0["checks"]["9_apollo17_imagery_and_dem_readiness"])
+            self.assertTrue(g0["checks"]["10_automated_tests_passing"])
+
+    def test_option_b_provenance_and_sample_qa_export_gate(self):
+        """Verify Option B: manual & coldspot train export via provenance/sample QA while eval remains tile-gated."""
+        from ml.training.stage02a_audit import audit_prepared_dataset_integrity
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            extracted, manifests, meta, review, prepared, apollo = _make_stage01c_fixture(root)
+            s1c.run_stage01c(extracted, manifests, meta, review, prepared, apollo, seed=42)
+
+            tile_rows = s1b._read_csv(manifests / "tile_audit.csv")
+            cls_map = {r["source_id"]: r for r in s1b._read_csv(manifests / "source_classification.csv")}
+            v2_groups = s1b._read_csv(manifests / "geographic_groups_v2.csv")
+            sid_split = {s.strip(): g["proposed_split"] for g in v2_groups for s in g["source_ids"].split(";")}
+            sid_grp = {s.strip(): g["region_group"] for g in v2_groups for s in g["source_ids"].split(";")}
+            queue_rows = s1b._read_csv(review / "review_queue.csv")
+
+            store = ReviewStore(extracted, review, require_auth=False)
+
+            # 1. With 0 decisions, eval is blocked -> all 4 datasets blocked
+            exp_none = s1c.build_experiment_manifest(manifests, review, extracted_root=extracted)
+            self.assertFalse(exp_none["shared_evaluation"]["approved_for_evaluation"])
+            self.assertFalse(exp_none["experiments"]["EXP-A"]["approved_for_training"])
+
+            # 2. Approve ONLY evaluation (val/test) tiles; NO manual train decisions at all
+            eval_imgs = [r for r in queue_rows if r["queue_type"] == "evaluation_val_test"]
+            for q in eval_imgs:
+                store.record_decision({
+                    "image": q["image"],
+                    "source_id": q["source_id"],
+                    "region_group": q["region_group"],
+                    "proposed_split": q["proposed_split"],
+                    "decision": "approved",
+                    "reviewer_id": "eval_reviewer",
+                    "comments": "eval approved",
+                })
+            # EXP-A (lunar_manual_v1) is NOW approved without individual review decisions on manual train tiles!
+            # EXP-B/C remain blocked because coldspot sample QA is not yet approved.
+            exp_eval_only = s1c.build_experiment_manifest(manifests, review, extracted_root=extracted)
+            self.assertTrue(exp_eval_only["shared_evaluation"]["approved_for_evaluation"])
+            self.assertTrue(exp_eval_only["experiments"]["EXP-A"]["approved_for_training"])
+            self.assertFalse(exp_eval_only["experiments"]["EXP-B"]["approved_for_training"])
+            self.assertFalse(exp_eval_only["experiments"]["EXP-C"]["approved_for_training"])
+
+            res_a = s1c.export_approved_experiments(extracted, manifests, review, prepared)
+            self.assertEqual(set(res_a["exported"]), {"shared_evaluation_v1", "lunar_manual_v1"})
+            self.assertIn("lunar_mixed_v1", res_a["blocked"])
+            self.assertIn("lunar_finetune_v1", res_a["blocked"])
+
+            # 3. Unapproved license blocks manual training export
+            rev_csv = s1b._read_csv(manifests / "source_review.csv")
+            manual_train_sid = next(
+                r["source_id"] for r in tile_rows
+                if cls_map[r["source_id"]]["sub_collection"] == "moon_manual" and sid_split[r["source_id"]] == "train"
+            )
+            orig_rev_rows = [dict(r) for r in rev_csv]
+            for r in rev_csv:
+                if r["source_id"] == manual_train_sid:
+                    r["license_review"] = "pending"
+            s1.write_csv(manifests / "source_review.csv", list(rev_csv[0].keys()), rev_csv)
+            exp_unlicensed = s1c.build_experiment_manifest(manifests, review, extracted_root=extracted)
+            self.assertFalse(exp_unlicensed["experiments"]["EXP-A"]["approved_for_training"])
+            s1.write_csv(manifests / "source_review.csv", list(orig_rev_rows[0].keys()), orig_rev_rows)
+
+            # 4. Rejecting a coldspot sample tile blocks EXP-B/C even if others are approved
+            cs_samples = [r for r in queue_rows if r["queue_type"] in ("coldspot_empty_10", "coldspot_stratified")]
+            self.assertGreater(len(cs_samples), 1)
+            for i, q in enumerate(cs_samples):
+                store.record_decision({
+                    "image": q["image"],
+                    "source_id": q["source_id"],
+                    "region_group": q["region_group"],
+                    "proposed_split": q["proposed_split"],
+                    "decision": "rejected" if i == 0 else "approved",
+                    "reviewer_id": "qa_reviewer",
+                    "comments": "qa sample check",
+                })
+            exp_cs_rej = s1c.build_experiment_manifest(manifests, review, extracted_root=extracted)
+            self.assertFalse(exp_cs_rej["experiments"]["EXP-B"]["approved_for_training"])
+
+            # 5. Append latest approval for the rejected sample -> all coldspot QA approved -> EXP-B/C pass & export!
+            store.record_decision({
+                "image": cs_samples[0]["image"],
+                "source_id": cs_samples[0]["source_id"],
+                "region_group": cs_samples[0]["region_group"],
+                "proposed_split": cs_samples[0]["proposed_split"],
+                "decision": "approved",
+                "allow_update": True,
+                "reviewer_id": "qa_reviewer_2",
+                "comments": "re-evaluated and approved",
+            })
+            exp_all = s1c.build_experiment_manifest(manifests, review, extracted_root=extracted)
+            self.assertTrue(exp_all["experiments"]["EXP-A"]["approved_for_training"])
+            self.assertTrue(exp_all["experiments"]["EXP-B"]["approved_for_training"])
+            self.assertTrue(exp_all["experiments"]["EXP-C"]["approved_for_training"])
+            self.assertTrue(exp_all["coldspot_sample_qa"]["passed"])
+
+            res_all = s1c.export_approved_experiments(extracted, manifests, review, prepared)
+            self.assertEqual(
+                set(res_all["exported"]),
+                {"shared_evaluation_v1", "lunar_manual_v1", "lunar_mixed_v1", "lunar_finetune_v1"},
+            )
+            for ds_name in ("shared_evaluation_v1", "lunar_manual_v1", "lunar_mixed_v1", "lunar_finetune_v1"):
+                integ = audit_prepared_dataset_integrity(prepared / ds_name)
+                self.assertTrue(integ["passed"], msg=f"{ds_name} failed integrity: {integ}")
+
+            # 6. Invalid coldspot label blocks export
+            cs_row = next(
+                r for r in tile_rows
+                if cls_map[r["source_id"]]["sub_collection"] == "coldspots" and sid_split[r["source_id"]] == "train"
+            )
+            cs_lbl = extracted / cs_row["label"]
+            orig_lbl = cs_lbl.read_text(encoding="utf-8")
+            cs_lbl.write_text("9 0.1 0.1 0.2 0.1 0.2 0.2\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                s1c.export_approved_experiments(extracted, manifests, review, prepared)
+            cs_lbl.write_text(orig_lbl, encoding="utf-8")
+
+            # 7. Append unresolved on one val tile -> eval & all 4 exports blocked again
+            store.record_decision({
+                "image": eval_imgs[0]["image"],
+                "source_id": eval_imgs[0]["source_id"],
+                "region_group": eval_imgs[0]["region_group"],
+                "proposed_split": eval_imgs[0]["proposed_split"],
+                "decision": "unresolved",
+                "allow_update": True,
+                "reviewer_id": "eval_reviewer",
+                "comments": "reopened val tile",
+            })
+            exp_reopened = s1c.build_experiment_manifest(manifests, review, extracted_root=extracted)
+            self.assertFalse(exp_reopened["shared_evaluation"]["approved_for_evaluation"])
+            self.assertFalse(exp_reopened["experiments"]["EXP-A"]["approved_for_training"])
+            self.assertFalse(exp_reopened["experiments"]["EXP-B"]["approved_for_training"])
 
 
 if __name__ == "__main__":
