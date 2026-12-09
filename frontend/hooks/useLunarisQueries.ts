@@ -7,9 +7,11 @@ import type {
   AnalysisCreateRequest,
   HazardConfigurationInput,
   HazardRecalculateResponse,
+  LandingOptimizeRequestPayload,
   MissionRequirementsInput,
   ReviewSubmissionRequest,
   RevisionRestoreRequest,
+  RoverRouteRequestPayload,
 } from "@/types/lunaris";
 
 export function useHealthQuery() {
@@ -347,6 +349,60 @@ export function useCreateExportMutation(analysisId: string | null) {
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ["exports", res.analysis_id] });
       void qc.invalidateQueries({ queryKey: ["job-status", res.job_id] });
+    },
+  });
+}
+
+// ---- Stage 06 Navigator Mission Planning Hooks ----
+
+export function useMissionProfilesQuery() {
+  return useQuery({
+    queryKey: ["mission-profiles"],
+    queryFn: ({ signal }) => lunarisApi.listMissionProfiles({ signal }),
+    staleTime: 60_000,
+  });
+}
+
+export function useLandingResultsQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["landing-results", analysisId],
+    queryFn: ({ signal }) => lunarisApi.listLandingResults(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useRoverResultsQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["rover-results", analysisId],
+    queryFn: ({ signal }) => lunarisApi.listRoverResults(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useOptimizeLandingMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: LandingOptimizeRequestPayload) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.submitLandingOptimization(analysisId, payload);
+    },
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["job-status", res.job_id] });
+      void qc.invalidateQueries({ queryKey: ["landing-results", res.analysis_id] });
+    },
+  });
+}
+
+export function usePlanRoverMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: RoverRouteRequestPayload) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.submitRoverRoute(analysisId, payload);
+    },
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["job-status", res.job_id] });
+      void qc.invalidateQueries({ queryKey: ["rover-results", res.analysis_id] });
     },
   });
 }

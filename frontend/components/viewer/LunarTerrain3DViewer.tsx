@@ -5,6 +5,8 @@ import { AlertTriangle, Layers, Mountain, ShieldAlert } from "lucide-react";
 import { lunarisApi } from "@/lib/api/client";
 import type { SelectedCellTarget } from "@/stores/workspaceStore";
 import type {
+  LandingOptimizationResult,
+  RoverRouteResult,
   SpatialBoulderFeature,
   TerrainGridResponse,
   TerrainMetadataResponse,
@@ -28,6 +30,9 @@ export interface LunarTerrain3DViewerProps {
   showPolygons: boolean;
   cameraCommand: { kind: string; seq: number } | null;
   activeInspectLayerId: string;
+  landingResult?: LandingOptimizationResult | null;
+  selectedCandidateId?: string | null;
+  roverResult?: RoverRouteResult | null;
   force2DFallback?: boolean;
   onSelectBoulder: (boulderId: string | null) => void;
   onSelectCell: (cell: SelectedCellTarget) => void;
@@ -178,6 +183,9 @@ export default function LunarTerrain3DViewer({
   showPolygons,
   cameraCommand,
   activeInspectLayerId,
+  landingResult,
+  selectedCandidateId,
+  roverResult,
   force2DFallback = false,
   onSelectBoulder,
   onSelectCell,
@@ -381,6 +389,60 @@ export default function LunarTerrain3DViewer({
     return out;
   }, [elevationGrid, showPolygons, boundsLonLat, boulders, elevRange, spanM]);
 
+  const missionLineSegments = useMemo(() => {
+    if (!elevationGrid) return { landingCoords: null as Float32Array | null, roverCoords: null as Float32Array | null };
+    const [west, south, east, north] = boundsLonLat;
+    const dLon = Math.max(1e-9, east - west);
+    const dLat = Math.max(1e-9, north - south);
+
+    let landingCoords: Float32Array | null = null;
+    if (landingResult) {
+      const cands =
+        landingResult.candidates.length > 0 ? landingResult.candidates : landingResult.exploratory_candidates;
+      const cand = cands.find((c) => c.candidate_id === selectedCandidateId) ?? cands[0];
+      const ring = cand?.body_polygon_lunar_lon_lat_deg;
+      if (ring && ring.length >= 3) {
+        const arr = new Float32Array((ring.length - 1) * 6);
+        let ptr = 0;
+        for (let i = 0; i < ring.length - 1; i++) {
+          const u0 = (ring[i][0] - west) / dLon;
+          const v0 = (north - ring[i][1]) / dLat;
+          const u1 = (ring[i + 1][0] - west) / dLon;
+          const v1 = (north - ring[i + 1][1]) / dLat;
+          arr[ptr++] = (u0 - 0.5) * 2.0;
+          arr[ptr++] = sampleElevationNormalized(elevationGrid, elevRange[0], elevRange[1], u0, v0, spanM) + 0.005;
+          arr[ptr++] = (v0 - 0.5) * 2.0;
+          arr[ptr++] = (u1 - 0.5) * 2.0;
+          arr[ptr++] = sampleElevationNormalized(elevationGrid, elevRange[0], elevRange[1], u1, v1, spanM) + 0.005;
+          arr[ptr++] = (v1 - 0.5) * 2.0;
+        }
+        landingCoords = arr;
+      }
+    }
+
+    let roverCoords: Float32Array | null = null;
+    const rPts = roverResult?.waypoints_lon_lat_deg;
+    if (rPts && rPts.length >= 2) {
+      const arr = new Float32Array((rPts.length - 1) * 6);
+      let ptr = 0;
+      for (let i = 0; i < rPts.length - 1; i++) {
+        const u0 = (rPts[i][0] - west) / dLon;
+        const v0 = (north - rPts[i][1]) / dLat;
+        const u1 = (rPts[i + 1][0] - west) / dLon;
+        const v1 = (north - rPts[i + 1][1]) / dLat;
+        arr[ptr++] = (u0 - 0.5) * 2.0;
+        arr[ptr++] = sampleElevationNormalized(elevationGrid, elevRange[0], elevRange[1], u0, v0, spanM) + 0.006;
+        arr[ptr++] = (v0 - 0.5) * 2.0;
+        arr[ptr++] = (u1 - 0.5) * 2.0;
+        arr[ptr++] = sampleElevationNormalized(elevationGrid, elevRange[0], elevRange[1], u1, v1, spanM) + 0.006;
+        arr[ptr++] = (v1 - 0.5) * 2.0;
+      }
+      roverCoords = arr;
+    }
+
+    return { landingCoords, roverCoords };
+  }, [elevationGrid, boundsLonLat, elevRange, spanM, landingResult, selectedCandidateId, roverResult]);
+
   const useFallback = force2DFallback || webglFailed;
 
   // Initialize & render WebGL terrain + draped texture + boulders cleanly
@@ -531,6 +593,25 @@ export default function LunarTerrain3DViewer({
         boulderScreenPtsRef.current = screenList;
       }
 
+      if (missionLineSegments.landingCoords || missionLineSegments.roverCoords) {
+        gl.disableVertexAttribArray(aNorm);
+        gl.disableVertexAttribArray(aUv);
+        gl.uniform1f(uUseFlatColor, 1.0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, lineVbo);
+        if (missionLineSegments.landingCoords) {
+          gl.uniform4f(uFlatColor, 0.914, 0.769, 0.416, 1.0);
+          gl.bufferData(gl.ARRAY_BUFFER, missionLineSegments.landingCoords, gl.DYNAMIC_DRAW);
+          gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+          gl.drawArrays(gl.LINES, 0, missionLineSegments.landingCoords.length / 3);
+        }
+        if (missionLineSegments.roverCoords) {
+          gl.uniform4f(uFlatColor, 0.353, 0.831, 0.769, 1.0);
+          gl.bufferData(gl.ARRAY_BUFFER, missionLineSegments.roverCoords, gl.DYNAMIC_DRAW);
+          gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+          gl.drawArrays(gl.LINES, 0, missionLineSegments.roverCoords.length / 3);
+        }
+      }
+
       setRenderFrameMs(Math.round((performance.now() - t0) * 10) / 10);
     };
 
@@ -553,6 +634,7 @@ export default function LunarTerrain3DViewer({
     useFallback,
     meshBuffers,
     boulderLineSegments,
+    missionLineSegments,
     selectedBoulderId,
     hoveredBoulderId,
     verticalExaggeration,

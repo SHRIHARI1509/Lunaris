@@ -4,7 +4,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { lunarisApi } from "@/lib/api/client";
 import { pixelToProjectedCorner, projectedEquirectangularToLonLat } from "@/lib/lunar/coordinates";
 import type { PolygonDraftState, SelectedCellTarget } from "@/stores/workspaceStore";
-import type { SpatialBoulderFeature, VisualizationLayerDescriptor } from "@/types/lunaris";
+import type {
+  LandingOptimizationResult,
+  RoverRouteResult,
+  SpatialBoulderFeature,
+  VisualizationLayerDescriptor,
+} from "@/types/lunaris";
 
 export interface Regional2DCanvasProps {
   analysisId: string | null;
@@ -19,6 +24,15 @@ export interface Regional2DCanvasProps {
   activeInspectLayerId: string;
   cameraCommand: { kind: string; seq: number } | null;
   polygonDraft?: PolygonDraftState;
+  landingResult?: LandingOptimizationResult | null;
+  selectedCandidateId?: string | null;
+  activeBaselineOverlay?: "lunaris_exact_footprint" | "fixed_threshold" | "centre_point";
+  roverResult?: RoverRouteResult | null;
+  roverStartPx?: [number, number] | null;
+  roverDestPx?: [number, number] | null;
+  roverPickTarget?: "start" | "destination" | null;
+  onPickRoverPointPx?: (px: [number, number]) => void;
+  onSelectLandingCandidate?: (candidateId: string) => void;
   onSetPolygonPoints?: (points: Array<[number, number]>, recordHistory?: boolean) => void;
   onSelectVertex?: (idx: number | null) => void;
   onSelectBoulder: (boulderId: string | null) => void;
@@ -114,6 +128,15 @@ export default function Regional2DCanvas({
   activeInspectLayerId,
   cameraCommand,
   polygonDraft,
+  landingResult,
+  selectedCandidateId,
+  activeBaselineOverlay,
+  roverResult,
+  roverStartPx,
+  roverDestPx,
+  roverPickTarget,
+  onPickRoverPointPx,
+  onSelectLandingCandidate,
   onSetPolygonPoints,
   onSelectVertex,
   onSelectBoulder,
@@ -376,6 +399,106 @@ export default function Regional2DCanvas({
       }
     }
 
+    // Stage 06 Landing Footprints & Baselines Overlay
+    if (landingResult) {
+      const cands =
+        landingResult.candidates.length > 0 ? landingResult.candidates : landingResult.exploratory_candidates;
+      for (const cand of cands) {
+        const isSelC = cand.candidate_id === selectedCandidateId || (!selectedCandidateId && cand.rank === 1);
+        const isExpl = cand.screening_classification === "LIMITED_MAPPED_OBSTACLE_SCREENING_ONLY";
+
+        if (cand.buffered_polygon_px && cand.buffered_polygon_px.length >= 3) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(cand.buffered_polygon_px[0][0], cand.buffered_polygon_px[0][1]);
+          for (let i = 1; i < cand.buffered_polygon_px.length; i++) {
+            ctx.lineTo(cand.buffered_polygon_px[i][0], cand.buffered_polygon_px[i][1]);
+          }
+          ctx.closePath();
+          ctx.setLineDash([4 / view.scale, 3 / view.scale]);
+          ctx.strokeStyle = isSelC ? "#42D9F5" : isExpl ? "rgba(233, 196, 106, 0.75)" : "rgba(90, 212, 196, 0.75)";
+          ctx.lineWidth = (isSelC ? 1.8 : 1.0) / view.scale;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (cand.body_polygon_px && cand.body_polygon_px.length >= 3) {
+          ctx.beginPath();
+          ctx.moveTo(cand.body_polygon_px[0][0], cand.body_polygon_px[0][1]);
+          for (let i = 1; i < cand.body_polygon_px.length; i++) {
+            ctx.lineTo(cand.body_polygon_px[i][0], cand.body_polygon_px[i][1]);
+          }
+          ctx.closePath();
+          ctx.fillStyle = isSelC
+            ? "rgba(66, 217, 245, 0.25)"
+            : isExpl
+            ? "rgba(233, 196, 106, 0.14)"
+            : "rgba(42, 157, 143, 0.22)";
+          ctx.fill();
+          ctx.strokeStyle = isSelC ? "#42D9F5" : isExpl ? "#E9C46A" : "#2A9D8F";
+          ctx.lineWidth = (isSelC ? 2.4 : 1.4) / view.scale;
+          ctx.stroke();
+        }
+
+        for (const fRing of cand.foot_polygons_px) {
+          if (fRing.length < 3) continue;
+          ctx.beginPath();
+          ctx.moveTo(fRing[0][0], fRing[0][1]);
+          for (let i = 1; i < fRing.length; i++) ctx.lineTo(fRing[i][0], fRing[i][1]);
+          ctx.closePath();
+          ctx.fillStyle = "#9275FF";
+          ctx.fill();
+          ctx.strokeStyle = "#EDF2F7";
+          ctx.lineWidth = 0.8 / view.scale;
+          ctx.stroke();
+        }
+      }
+
+      if (activeBaselineOverlay && activeBaselineOverlay !== "lunaris_exact_footprint") {
+        const b = landingResult.baselines.find((x) => x.method_id === activeBaselineOverlay);
+        if (b?.representative_pose_px) {
+          const [bx, by] = b.representative_pose_px;
+          ctx.beginPath();
+          ctx.arc(bx, by, 7 / view.scale, 0, Math.PI * 2);
+          ctx.strokeStyle = "#FF8A8A";
+          ctx.lineWidth = 2.2 / view.scale;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Stage 06C Rover Pathfinder Route & Endpoints
+    if (roverResult && roverResult.waypoints_px && roverResult.waypoints_px.length >= 2) {
+      const wps = roverResult.waypoints_px;
+      ctx.beginPath();
+      ctx.moveTo(wps[0][0], wps[0][1]);
+      for (let i = 1; i < wps.length; i++) {
+        ctx.lineTo(wps[i][0], wps[i][1]);
+      }
+      ctx.strokeStyle = roverResult.status === "FEASIBLE_UNDER_MAPPED_CONSTRAINTS" ? "#5AD4C4" : "#42D9F5";
+      ctx.lineWidth = 3.0 / view.scale;
+      ctx.stroke();
+    }
+
+    for (const [label, pt, color] of [
+      ["S", roverResult?.start_px ?? roverStartPx, "#42D9F5"],
+      ["D", roverResult?.end_px ?? roverDestPx, "#9275FF"],
+    ] as const) {
+      if (!pt) continue;
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], 6 / view.scale, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#EDF2F7";
+      ctx.lineWidth = 1.5 / view.scale;
+      ctx.stroke();
+      ctx.fillStyle = "#080B12";
+      ctx.font = `bold ${Math.max(8, 10 / view.scale)}px monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, pt[0], pt[1]);
+    }
+
     ctx.restore();
   }, [
     analysisId,
@@ -393,6 +516,12 @@ export default function Regional2DCanvas({
     cacheTick,
     orthoLayer?.bounds_lonlat_deg,
     polygonDraft,
+    landingResult,
+    selectedCandidateId,
+    activeBaselineOverlay,
+    roverResult,
+    roverStartPx,
+    roverDestPx,
   ]);
 
   // Handle Resize cleanly
@@ -505,6 +634,24 @@ export default function Regional2DCanvas({
           const pt = toImagePx(e.clientX, e.clientY);
           if (!pt) return;
           const [pxX, pxY] = pt;
+
+          // If picking Start / Destination for Stage 06C Rover Pathfinder
+          if (roverPickTarget && onPickRoverPointPx) {
+            onPickRoverPointPx([Math.round(pxX), Math.round(pxY)]);
+            return;
+          }
+
+          // Hit-test Stage 06 Landing Candidates if active
+          if (landingResult && onSelectLandingCandidate) {
+            const cands =
+              landingResult.candidates.length > 0 ? landingResult.candidates : landingResult.exploratory_candidates;
+            for (const c of cands) {
+              if (c.body_polygon_px && c.body_polygon_px.length >= 3 && pointInPolygon(pxX, pxY, c.body_polygon_px)) {
+                onSelectLandingCandidate(c.candidate_id);
+                return;
+              }
+            }
+          }
 
           // If drawing a new polygon vertex draft, append vertex directly
           if (polygonDraft && polygonDraft.mode === "draw_new" && onSetPolygonPoints) {

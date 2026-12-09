@@ -10,6 +10,11 @@ from backend.repositories.base import (
     ProjectRepository,
     RevisionRepository,
 )
+from backend.repositories.mission_repo import (
+    MissionResultRepository,
+    PostgresMissionResultRepository,
+    SQLiteMissionResultRepository,
+)
 from backend.repositories.postgres import (
     PostgresAnalysisRepository,
     PostgresArtifactRepository,
@@ -40,6 +45,7 @@ __all__ = [
     "DatasetRepository",
     "HazardVersionRepository",
     "JobRepository",
+    "MissionResultRepository",
     "ModelRepository",
     "PostgresAnalysisRepository",
     "PostgresArtifactRepository",
@@ -47,6 +53,7 @@ __all__ = [
     "PostgresDatasetRepository",
     "PostgresHazardVersionRepository",
     "PostgresJobRepository",
+    "PostgresMissionResultRepository",
     "PostgresModelRepository",
     "PostgresProjectRepository",
     "PostgresRevisionRepository",
@@ -58,6 +65,7 @@ __all__ = [
     "SQLiteDatasetRepository",
     "SQLiteHazardVersionRepository",
     "SQLiteJobRepository",
+    "SQLiteMissionResultRepository",
     "SQLiteModelRepository",
     "SQLiteProjectRepository",
     "SQLiteRevisionRepository",

@@ -1508,6 +1508,73 @@
         }
       }
     },
+    "/v1/mission-profiles": {
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "List Mission Profiles",
+        "operationId": "list_mission_profiles_v1_mission_profiles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Mission Profiles V1 Mission Profiles Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/mission-profiles/{profile_id}": {
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Get Mission Profile",
+        "operationId": "get_mission_profile_v1_mission_profiles__profile_id__get",
+        "parameters": [
+          {
+            "name": "profile_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Mission Profile V1 Mission Profiles  Profile Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/analyses/{analysis_id}/missions/assess": {
       "post": {
         "tags": [
@@ -1763,6 +1830,324 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Get Population Section V1 Analyses  Analysis Id  Population Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/landing": {
+      "post": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Submit Landing Optimization",
+        "operationId": "submit_landing_optimization_v1_analyses__analysis_id__landing_post",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LandingOptimizeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionJobAcceptedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "List Landing Results",
+        "operationId": "list_landing_results_v1_analyses__analysis_id__landing_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Landing Results V1 Analyses  Analysis Id  Landing Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/landing/{result_id}": {
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Get Landing Result Detail",
+        "operationId": "get_landing_result_detail_v1_analyses__analysis_id__landing__result_id__get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Landing Result Detail V1 Analyses  Analysis Id  Landing  Result Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/rover": {
+      "post": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Submit Rover Route",
+        "operationId": "submit_rover_route_v1_analyses__analysis_id__rover_post",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoverRouteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionJobAcceptedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "List Rover Results",
+        "operationId": "list_rover_results_v1_analyses__analysis_id__rover_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Rover Results V1 Analyses  Analysis Id  Rover Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/rover/{result_id}": {
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Get Rover Result Detail",
+        "operationId": "get_rover_result_detail_v1_analyses__analysis_id__rover__result_id__get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Rover Result Detail V1 Analyses  Analysis Id  Rover  Result Id  Get"
                 }
               }
             }
@@ -3830,6 +4215,78 @@
         ],
         "title": "BoulderListResponse"
       },
+      "CoordinatePointInput": {
+        "properties": {
+          "x_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X M"
+          },
+          "y_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y M"
+          },
+          "px": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Px"
+          },
+          "py": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Py"
+          },
+          "lon_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon Deg"
+          },
+          "lat_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat Deg"
+          }
+        },
+        "type": "object",
+        "title": "CoordinatePointInput"
+      },
       "DatasetMetadataResponse": {
         "properties": {
           "dataset_id": {
@@ -4596,6 +5053,161 @@
         ],
         "title": "JobStatusResponse"
       },
+      "LandingFootInput": {
+        "properties": {
+          "foot_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Foot Id"
+          },
+          "offset_x_m": {
+            "type": "number",
+            "title": "Offset X M"
+          },
+          "offset_y_m": {
+            "type": "number",
+            "title": "Offset Y M"
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "circle",
+              "rectangle"
+            ],
+            "title": "Shape",
+            "default": "circle"
+          },
+          "radius_m": {
+            "type": "number",
+            "maximum": 20.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Radius M",
+            "default": 0.25
+          },
+          "width_m": {
+            "type": "number",
+            "maximum": 20.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Width M",
+            "default": 0.4
+          },
+          "length_m": {
+            "type": "number",
+            "maximum": 20.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Length M",
+            "default": 0.4
+          }
+        },
+        "type": "object",
+        "required": [
+          "foot_id",
+          "offset_x_m",
+          "offset_y_m"
+        ],
+        "title": "LandingFootInput"
+      },
+      "LandingOptimizeRequest": {
+        "properties": {
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id",
+            "default": "standard_lander_4m"
+          },
+          "custom_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpacecraftProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "search_settings": {
+            "$ref": "#/components/schemas/LandingSearchSettingsInput"
+          },
+          "screening_mode": {
+            "type": "string",
+            "enum": [
+              "strict_scientific",
+              "exploratory_mapped_only"
+            ],
+            "title": "Screening Mode",
+            "default": "strict_scientific"
+          },
+          "force_recompute": {
+            "type": "boolean",
+            "title": "Force Recompute",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "LandingOptimizeRequest"
+      },
+      "LandingSearchSettingsInput": {
+        "properties": {
+          "position_step_m": {
+            "type": "number",
+            "maximum": 20.0,
+            "minimum": 0.5,
+            "title": "Position Step M",
+            "default": 2.0
+          },
+          "orientation_step_deg": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Orientation Step Deg",
+            "default": 15.0
+          },
+          "refinement_position_step_m": {
+            "type": "number",
+            "maximum": 5.0,
+            "minimum": 0.25,
+            "title": "Refinement Position Step M",
+            "default": 0.5
+          },
+          "refinement_orientation_step_deg": {
+            "type": "number",
+            "maximum": 45.0,
+            "minimum": 1.0,
+            "title": "Refinement Orientation Step Deg",
+            "default": 5.0
+          },
+          "top_k": {
+            "type": "integer",
+            "maximum": 25.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "default": 5
+          },
+          "min_separation_m": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Min Separation M",
+            "default": 6.0
+          },
+          "max_exact_checks": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 50.0,
+            "title": "Max Exact Checks",
+            "default": 2400
+          }
+        },
+        "type": "object",
+        "title": "LandingSearchSettingsInput"
+      },
       "MissionAssessResponse": {
         "properties": {
           "analysis_id": {
@@ -4624,6 +5236,48 @@
           "processing_duration_ms"
         ],
         "title": "MissionAssessResponse"
+      },
+      "MissionJobAcceptedResponse": {
+        "properties": {
+          "analysis_id": {
+            "type": "string",
+            "title": "Analysis Id"
+          },
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "mission_kind": {
+            "type": "string",
+            "enum": [
+              "LANDING",
+              "ROVER"
+            ],
+            "title": "Mission Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "job_url": {
+            "type": "string",
+            "title": "Job Url"
+          },
+          "results_url": {
+            "type": "string",
+            "title": "Results Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "analysis_id",
+          "job_id",
+          "mission_kind",
+          "status",
+          "job_url",
+          "results_url"
+        ],
+        "title": "MissionJobAcceptedResponse"
       },
       "MissionRequirementsInput": {
         "properties": {
@@ -5375,6 +6029,342 @@
           "openapi_url"
         ],
         "title": "RootInfoResponse"
+      },
+      "RoverProfileInput": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Profile Id",
+            "default": "custom_rover"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name",
+            "default": "Custom Surface Rover (Illustrative)"
+          },
+          "rover_width_m": {
+            "type": "number",
+            "maximum": 20.0,
+            "exclusiveMinimum": 0.05,
+            "title": "Rover Width M",
+            "default": 1.2
+          },
+          "rover_length_m": {
+            "type": "number",
+            "maximum": 20.0,
+            "exclusiveMinimum": 0.05,
+            "title": "Rover Length M",
+            "default": 1.8
+          },
+          "horizontal_clearance_m": {
+            "type": "number",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Horizontal Clearance M",
+            "default": 0.5
+          },
+          "min_hazardous_obstacle_m": {
+            "type": "number",
+            "maximum": 50.0,
+            "exclusiveMinimum": 0.05,
+            "title": "Min Hazardous Obstacle M",
+            "default": 2.0
+          },
+          "max_slope_deg": {
+            "type": "number",
+            "maximum": 45.0,
+            "exclusiveMinimum": 0.5,
+            "title": "Max Slope Deg",
+            "default": 12.0
+          },
+          "max_roughness_m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 20.0,
+                "exclusiveMinimum": 0.05
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Roughness M",
+            "default": 1.2
+          },
+          "require_terrain_evidence": {
+            "type": "boolean",
+            "title": "Require Terrain Evidence",
+            "default": true
+          },
+          "require_g1_validated_detector": {
+            "type": "boolean",
+            "title": "Require G1 Validated Detector",
+            "default": true
+          },
+          "unknown_terrain_policy": {
+            "type": "string",
+            "enum": [
+              "BLOCKED",
+              "PENALIZED_EXPLORATORY"
+            ],
+            "title": "Unknown Terrain Policy",
+            "default": "BLOCKED"
+          },
+          "connectivity": {
+            "type": "integer",
+            "enum": [
+              4,
+              8
+            ],
+            "title": "Connectivity",
+            "default": 8
+          },
+          "slope_penalty_weight": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Slope Penalty Weight",
+            "default": 0.08
+          },
+          "roughness_penalty_weight": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Roughness Penalty Weight",
+            "default": 0.25
+          },
+          "obstacle_proximity_penalty_weight": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Obstacle Proximity Penalty Weight",
+            "default": 0.4
+          },
+          "allow_segment_smoothing": {
+            "type": "boolean",
+            "title": "Allow Segment Smoothing",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "RoverProfileInput"
+      },
+      "RoverRouteRequest": {
+        "properties": {
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id",
+            "default": "standard_rover_illustrative"
+          },
+          "custom_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoverProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "$ref": "#/components/schemas/CoordinatePointInput"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/CoordinatePointInput"
+          },
+          "allow_exploratory_mapped_only": {
+            "type": "boolean",
+            "title": "Allow Exploratory Mapped Only",
+            "default": false
+          },
+          "force_recompute": {
+            "type": "boolean",
+            "title": "Force Recompute",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "destination"
+        ],
+        "title": "RoverRouteRequest"
+      },
+      "SpacecraftProfileInput": {
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Profile Id",
+            "default": "custom_lander"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name",
+            "default": "Custom Lander (Illustrative)"
+          },
+          "body_shape": {
+            "type": "string",
+            "enum": [
+              "rectangle",
+              "circle",
+              "polygon"
+            ],
+            "title": "Body Shape",
+            "default": "rectangle"
+          },
+          "body_width_m": {
+            "type": "number",
+            "maximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Body Width M",
+            "default": 4.0
+          },
+          "body_length_m": {
+            "type": "number",
+            "maximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Body Length M",
+            "default": 4.0
+          },
+          "body_polygon_local_m": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Polygon Local M"
+          },
+          "landing_feet": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LandingFootInput"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landing Feet"
+          },
+          "horizontal_clearance_margin_m": {
+            "type": "number",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Horizontal Clearance Margin M",
+            "default": 1.0
+          },
+          "max_slope_deg": {
+            "type": "number",
+            "maximum": 60.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Max Slope Deg",
+            "default": 10.0
+          },
+          "max_roughness_m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 20.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Roughness M",
+            "default": 1.0
+          },
+          "min_hazardous_obstacle_m": {
+            "type": "number",
+            "maximum": 50.0,
+            "exclusiveMinimum": 0.05,
+            "title": "Min Hazardous Obstacle M",
+            "default": 2.0
+          },
+          "min_observation_coverage_fraction": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Min Observation Coverage Fraction",
+            "default": 0.95
+          },
+          "require_clear_visibility": {
+            "type": "boolean",
+            "title": "Require Clear Visibility",
+            "default": true
+          },
+          "require_terrain_evidence": {
+            "type": "boolean",
+            "title": "Require Terrain Evidence",
+            "default": true
+          },
+          "require_vertical_clearance_evidence": {
+            "type": "boolean",
+            "title": "Require Vertical Clearance Evidence",
+            "default": false
+          },
+          "require_g1_validated_detector": {
+            "type": "boolean",
+            "title": "Require G1 Validated Detector",
+            "default": true
+          },
+          "max_mapped_exposure_fraction": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Max Mapped Exposure Fraction",
+            "default": 0.0
+          },
+          "max_unknown_exposure_fraction": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Max Unknown Exposure Fraction",
+            "default": 0.0
+          },
+          "position_sigma_m": {
+            "type": "number",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Position Sigma M",
+            "default": 2.0
+          },
+          "orientation_sigma_deg": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "title": "Orientation Sigma Deg",
+            "default": 5.0
+          }
+        },
+        "type": "object",
+        "title": "SpacecraftProfileInput"
       },
       "SubsystemReadiness": {
         "properties": {

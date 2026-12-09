@@ -104,6 +104,15 @@ export interface BoulderListResponse {
   records: Array<Record<string, unknown>>;
 }
 
+export interface CoordinatePointInput {
+  x_m?: number | null;
+  y_m?: number | null;
+  px?: number | null;
+  py?: number | null;
+  lon_deg?: number | null;
+  lat_deg?: number | null;
+}
+
 export interface DatasetMetadataResponse {
   dataset_id: string;
   name: string;
@@ -245,11 +254,48 @@ export interface JobStatusResponse {
   result: Record<string, unknown> | null;
 }
 
+export interface LandingFootInput {
+  foot_id: string;
+  offset_x_m: number;
+  offset_y_m: number;
+  shape?: "circle" | "rectangle";
+  radius_m?: number;
+  width_m?: number;
+  length_m?: number;
+}
+
+export interface LandingOptimizeRequest {
+  profile_id?: string | null;
+  custom_profile?: SpacecraftProfileInput | null;
+  search_settings?: LandingSearchSettingsInput;
+  screening_mode?: "strict_scientific" | "exploratory_mapped_only";
+  force_recompute?: boolean;
+}
+
+export interface LandingSearchSettingsInput {
+  position_step_m?: number;
+  orientation_step_deg?: number;
+  refinement_position_step_m?: number;
+  refinement_orientation_step_deg?: number;
+  top_k?: number;
+  min_separation_m?: number;
+  max_exact_checks?: number;
+}
+
 export interface MissionAssessResponse {
   analysis_id: string;
   revision_id: string;
   mission_compatibility: Record<string, unknown>;
   processing_duration_ms: number;
+}
+
+export interface MissionJobAcceptedResponse {
+  analysis_id: string;
+  job_id: string;
+  mission_kind: "LANDING" | "ROVER";
+  status: string;
+  job_url: string;
+  results_url: string;
 }
 
 export interface MissionRequirementsInput {
@@ -385,6 +431,57 @@ export interface RootInfoResponse {
   redoc_url: string;
   openapi_url: string;
   scientific_release_approved?: boolean;
+}
+
+export interface RoverProfileInput {
+  profile_id?: string;
+  display_name?: string;
+  rover_width_m?: number;
+  rover_length_m?: number;
+  horizontal_clearance_m?: number;
+  min_hazardous_obstacle_m?: number;
+  max_slope_deg?: number;
+  max_roughness_m?: number | null;
+  require_terrain_evidence?: boolean;
+  require_g1_validated_detector?: boolean;
+  unknown_terrain_policy?: "BLOCKED" | "PENALIZED_EXPLORATORY";
+  connectivity?: 4 | 8;
+  slope_penalty_weight?: number;
+  roughness_penalty_weight?: number;
+  obstacle_proximity_penalty_weight?: number;
+  allow_segment_smoothing?: boolean;
+}
+
+export interface RoverRouteRequest {
+  profile_id?: string | null;
+  custom_profile?: RoverProfileInput | null;
+  start: CoordinatePointInput;
+  destination: CoordinatePointInput;
+  allow_exploratory_mapped_only?: boolean;
+  force_recompute?: boolean;
+}
+
+export interface SpacecraftProfileInput {
+  profile_id?: string;
+  display_name?: string;
+  body_shape?: "rectangle" | "circle" | "polygon";
+  body_width_m?: number;
+  body_length_m?: number;
+  body_polygon_local_m?: Array<Array<number>> | null;
+  landing_feet?: Array<LandingFootInput> | null;
+  horizontal_clearance_margin_m?: number;
+  max_slope_deg?: number;
+  max_roughness_m?: number | null;
+  min_hazardous_obstacle_m?: number;
+  min_observation_coverage_fraction?: number;
+  require_clear_visibility?: boolean;
+  require_terrain_evidence?: boolean;
+  require_vertical_clearance_evidence?: boolean;
+  require_g1_validated_detector?: boolean;
+  max_mapped_exposure_fraction?: number;
+  max_unknown_exposure_fraction?: number;
+  position_sigma_m?: number;
+  orientation_sigma_deg?: number;
 }
 
 export interface SubsystemReadiness {

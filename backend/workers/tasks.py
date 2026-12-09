@@ -134,6 +134,10 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
                 result_summary = _run_restore_revision_job(ctx, aid, payload, job_id, cancel_tok)
             elif jtype == "GENERATE_EXPORT":
                 result_summary = _run_export_job(ctx, aid, payload, job_id, cancel_tok)
+            elif jtype == "OPTIMIZE_LANDING":
+                result_summary = _run_optimize_landing_job(ctx, aid, payload, job_id, cancel_tok)
+            elif jtype == "PLAN_ROVER_ROUTE":
+                result_summary = _run_plan_rover_job(ctx, aid, payload, job_id, cancel_tok)
             else:
                 raise ValueError(f"Unsupported job_type: {jtype}")
 
@@ -434,6 +438,138 @@ def _run_export_job(
             export_result=exp,
         )
     return pub
+
+
+def _run_optimize_landing_job(
+    ctx: Any,
+    aid: str,
+    payload: dict[str, Any],
+    job_id: str,
+    cancel_tok: CancellationToken,
+) -> dict[str, Any]:
+    from backend.services.mission_service import resolve_spacecraft_profile
+    from science.mission import CandidateSearchConfig
+
+    job_repo = ctx.job_repo
+    science = ctx.science_service
+    mission = ctx.mission_service
+
+    session = science.ensure_session_loaded(aid)
+    job_repo.update_progress(
+        job_id,
+        status="RUNNING",
+        phase="RUNNING_OPTIONAL_SCIENCE",
+        progress_fraction=0.25,
+        message="Running deterministic Stage 06A/06B landing & exact footprint optimization.",
+    )
+    cancel_tok.check()
+
+    profile = resolve_spacecraft_profile(payload)
+    s_raw = payload.get("search_settings") or {}
+    cfg = CandidateSearchConfig(
+        position_step_m=float(s_raw.get("position_step_m", 2.0)),
+        orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
+        refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
+        refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
+        top_k=int(s_raw.get("top_k", 5)),
+        min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
+        max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
+    )
+    screening_mode = str(payload.get("screening_mode", "strict_scientific"))
+    res = mission.landing_engine.optimize_from_session(
+        session,
+        profile,
+        search_cfg=cfg,
+        screening_mode=screening_mode,  # type: ignore[arg-type]
+        cancel_token=cancel_tok,
+        force_recompute=bool(payload.get("force_recompute", False)),
+    )
+    cancel_tok.check()
+
+    job_repo.update_progress(
+        job_id,
+        status="RUNNING",
+        phase="PACKAGING_ARTIFACTS",
+        progress_fraction=0.85,
+        message="Persisting SHA-256 verified landing screening result bundle.",
+    )
+    res_dict = res.to_dict()
+    persisted = mission.persist_mission_result(
+        analysis_id=aid,
+        mission_kind="LANDING",
+        profile_id=profile.profile_id,
+        job_id=job_id,
+        result_dict=res_dict,
+    )
+    return {
+        "analysis_id": aid,
+        "mission_kind": "LANDING",
+        "outcome_status": res.outcome_status,
+        "ai_inference_reexecuted": False,
+        **persisted,
+    }
+
+
+def _run_plan_rover_job(
+    ctx: Any,
+    aid: str,
+    payload: dict[str, Any],
+    job_id: str,
+    cancel_tok: CancellationToken,
+) -> dict[str, Any]:
+    from backend.services.mission_service import resolve_rover_profile, resolve_session_point_to_xy_m
+
+    job_repo = ctx.job_repo
+    science = ctx.science_service
+    mission = ctx.mission_service
+
+    session = science.ensure_session_loaded(aid)
+    job_repo.update_progress(
+        job_id,
+        status="RUNNING",
+        phase="RUNNING_OPTIONAL_SCIENCE",
+        progress_fraction=0.25,
+        message="Running Stage 06C LUNARIS PATHFINDER traversability inflation & A* search.",
+    )
+    cancel_tok.check()
+
+    profile = resolve_rover_profile(payload)
+    s_xy = resolve_session_point_to_xy_m(session, payload["start"], label="start")
+    e_xy = resolve_session_point_to_xy_m(session, payload["destination"], label="destination")
+    res = mission.rover_engine.plan_route_from_session(
+        session,
+        profile,
+        start_xy_m=s_xy,
+        end_xy_m=e_xy,
+        allow_exploratory_mapped_only=bool(payload.get("allow_exploratory_mapped_only", False)),
+        cancel_token=cancel_tok,
+        force_recompute=bool(payload.get("force_recompute", False)),
+    )
+    cancel_tok.check()
+
+    job_repo.update_progress(
+        job_id,
+        status="RUNNING",
+        phase="PACKAGING_ARTIFACTS",
+        progress_fraction=0.85,
+        message="Persisting SHA-256 verified rover pathfinding result bundle.",
+    )
+    res_dict = res.to_dict()
+    persisted = mission.persist_mission_result(
+        analysis_id=aid,
+        mission_kind="ROVER",
+        profile_id=profile.profile_id,
+        job_id=job_id,
+        result_dict=res_dict,
+    )
+    return {
+        "analysis_id": aid,
+        "mission_kind": "ROVER",
+        "status": res.status,
+        "feasible": res.feasible,
+        "ai_inference_reexecuted": False,
+        **persisted,
+    }
 
 
 def _publish_core_manifest_artifact(ctx: Any, session: Any, *, hazard_version: int) -> None:

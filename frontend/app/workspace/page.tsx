@@ -41,12 +41,12 @@ import { ConnectionAndGateBar } from "@/components/feedback/ConnectionAndGateBar
 import { HazardControlsPanel } from "@/components/hazards/HazardControlsPanel";
 import { JobsAndExportsPanel } from "@/components/jobs/JobsAndExportsPanel";
 import { LayerManagerPanel } from "@/components/layers/LayerManagerPanel";
+import { MissionNavigatorPanel } from "@/components/mission/MissionNavigatorPanel";
 import { HumanVerificationPanel } from "@/components/reviews/HumanVerificationPanel";
 import { BoulderCatalogueTable } from "@/components/scientific/BoulderCatalogueTable";
 import { BoulderInspector } from "@/components/scientific/BoulderInspector";
 import { CellInspectorPanel } from "@/components/scientific/CellInspectorPanel";
 import { EvidenceDashboardPanel } from "@/components/scientific/EvidenceDashboardPanel";
-import { MissionCompatibilityPanel } from "@/components/scientific/MissionCompatibilityPanel";
 import { Button, ErrorBanner, HazardClassBadge } from "@/components/ui/Primitives";
 import { CesiumDynamicHost } from "@/components/viewer/CesiumDynamicHost";
 import LunarTerrain3DViewer from "@/components/viewer/LunarTerrain3DViewer";
@@ -69,13 +69,18 @@ import {
   useJobEventsQuery,
   useJobStatusQuery,
   useLayersQuery,
+  useLandingResultsQuery,
   useMissionAssessMutation,
+  useMissionProfilesQuery,
   useModelDetailQuery,
   useModelsQuery,
+  useOptimizeLandingMutation,
+  usePlanRoverMutation,
   usePointInspectMutation,
   useReadinessQuery,
   useRestoreRevisionMutation,
   useRevisionsQuery,
+  useRoverResultsQuery,
   useStartAnalysisMutation,
   useSubmitReviewMutation,
   useTerrainGridQuery,
@@ -114,6 +119,15 @@ function WorkspaceInner() {
     hazardDraft,
     missionDraft,
     polygonDraft,
+    navigatorMode,
+    selectedLanderProfileId,
+    landingScreeningMode,
+    selectedCandidateId,
+    activeBaselineOverlay,
+    selectedRoverProfileId,
+    roverStartPx,
+    roverDestPx,
+    roverPickTarget,
     theme,
     reducedMotionPref,
     presentationMode,
@@ -165,6 +179,15 @@ function WorkspaceInner() {
     togglePanel,
     setPanelWidth,
     setActiveRightTab,
+    setNavigatorMode,
+    setSelectedLanderProfileId,
+    setLandingScreeningMode,
+    setSelectedCandidateId,
+    setActiveBaselineOverlay,
+    setSelectedRoverProfileId,
+    setRoverStartPx,
+    setRoverDestPx,
+    setRoverPickTarget,
     resetWorkspacePreferences,
   } = useWorkspaceStore();
 
@@ -275,13 +298,16 @@ function WorkspaceInner() {
   const boulderDetailQuery = useBoulderDetailQuery(activeAnalysisId, selectedBoulderId);
   const revisionsQuery = useRevisionsQuery(activeAnalysisId, isCompleted);
   const exportsQuery = useExportsQuery(activeAnalysisId, isCompleted);
+  const missionProfilesQuery = useMissionProfilesQuery();
+  const landingResultsQuery = useLandingResultsQuery(activeAnalysisId, isCompleted);
+  const roverResultsQuery = useRoverResultsQuery(activeAnalysisId, isCompleted);
   const jobStatusQuery = useJobStatusQuery(activeJobId, Boolean(activeJobId));
   const isJobTerminal = ["COMPLETED", "SUCCEEDED", "FAILED", "CANCELLED"].includes(
     jobStatusQuery.data?.status ?? ""
   );
   const jobEventsQuery = useJobEventsQuery(activeJobId, Boolean(activeJobId), isJobTerminal);
 
-  // Auto-refresh analysis queries when an attached background job finishes (review, restore, export, inference)
+  // Auto-refresh analysis & Stage 06 mission queries when an attached background job finishes
   useEffect(() => {
     const js = jobStatusQuery.data?.status;
     if (js === "COMPLETED" || js === "SUCCEEDED") {
@@ -291,6 +317,8 @@ function WorkspaceInner() {
       void bouldersSpatialQuery.refetch();
       void revisionsQuery.refetch();
       void exportsQuery.refetch();
+      void landingResultsQuery.refetch();
+      void roverResultsQuery.refetch();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobStatusQuery.data?.status, jobStatusQuery.data?.updated_utc]);
@@ -311,6 +339,8 @@ function WorkspaceInner() {
 
   const hazardRecalcMut = useHazardRecalculateMutation(activeAnalysisId);
   const missionAssessMut = useMissionAssessMutation(activeAnalysisId);
+  const optimizeLandingMut = useOptimizeLandingMutation(activeAnalysisId);
+  const planRoverMut = usePlanRoverMutation(activeAnalysisId);
   const pointInspectMut = usePointInspectMutation(activeAnalysisId);
   const cancelJobMut = useCancelJobMutation();
   const submitReviewMut = useSubmitReviewMutation(activeAnalysisId);
@@ -677,8 +707,20 @@ function WorkspaceInner() {
       {
         id: "tab-mission",
         category: "Mission",
-        label: "Open Mission Compatibility Screening",
-        run: () => setActiveRightTab("mission"),
+        label: "Open Navigator: Landing & Footprint Optimization",
+        run: () => {
+          setActiveRightTab("mission");
+          setNavigatorMode("LANDING");
+        },
+      },
+      {
+        id: "tab-rover",
+        category: "Mission",
+        label: "Open Navigator: LUNARIS Rover Pathfinder (A*)",
+        run: () => {
+          setActiveRightTab("mission");
+          setNavigatorMode("ROVER");
+        },
       },
       {
         id: "tab-review",
@@ -1280,6 +1322,9 @@ function WorkspaceInner() {
               showPolygons={boulderFilters.showPolygons}
               cameraCommand={cameraCommand}
               activeInspectLayerId={activeInspectLayerId}
+              landingResult={landingResultsQuery.data?.latest ?? null}
+              selectedCandidateId={selectedCandidateId}
+              roverResult={roverResultsQuery.data?.latest ?? null}
               onSelectBoulder={(bid) => selectBoulder(bid)}
               onSelectCell={handleSelectCell}
             />
@@ -1297,6 +1342,19 @@ function WorkspaceInner() {
               activeInspectLayerId={activeInspectLayerId}
               cameraCommand={cameraCommand}
               polygonDraft={polygonDraft}
+              landingResult={landingResultsQuery.data?.latest ?? null}
+              selectedCandidateId={selectedCandidateId}
+              activeBaselineOverlay={activeBaselineOverlay}
+              roverResult={roverResultsQuery.data?.latest ?? null}
+              roverStartPx={roverStartPx}
+              roverDestPx={roverDestPx}
+              roverPickTarget={roverPickTarget}
+              onPickRoverPointPx={(px) => {
+                if (roverPickTarget === "start") setRoverStartPx(px);
+                else if (roverPickTarget === "destination") setRoverDestPx(px);
+                setRoverPickTarget(null);
+              }}
+              onSelectLandingCandidate={(cid) => setSelectedCandidateId(cid)}
               onSetPolygonPoints={setPolygonPoints}
               onSelectVertex={setSelectedVertexIndex}
               onSelectBoulder={(bid) => selectBoulder(bid)}
@@ -1471,18 +1529,68 @@ function WorkspaceInner() {
               )}
 
               {activeRightTab === "mission" && (
-                <MissionCompatibilityPanel
-                  draft={missionDraft}
-                  result={missionCompatResult}
+                <MissionNavigatorPanel
+                  analysisId={activeAnalysisId}
+                  mode={navigatorMode}
+                  onSetMode={setNavigatorMode}
+                  profiles={missionProfilesQuery.data?.profiles ?? []}
+                  selectedLanderProfileId={selectedLanderProfileId}
+                  onSelectLanderProfileId={setSelectedLanderProfileId}
+                  landingScreeningMode={landingScreeningMode}
+                  onSetLandingScreeningMode={setLandingScreeningMode}
+                  landingResult={landingResultsQuery.data?.latest ?? null}
+                  selectedCandidateId={selectedCandidateId}
+                  onSelectCandidateId={setSelectedCandidateId}
+                  activeBaselineOverlay={activeBaselineOverlay}
+                  onSetActiveBaselineOverlay={setActiveBaselineOverlay}
+                  isSubmittingLanding={optimizeLandingMut.isPending}
+                  landingError={
+                    optimizeLandingMut.error instanceof LunarisApiError
+                      ? optimizeLandingMut.error.detail
+                      : optimizeLandingMut.error?.message
+                  }
+                  onRunLandingOptimization={(payload) =>
+                    optimizeLandingMut.mutate(payload, {
+                      onSuccess: (res) => {
+                        setActiveJobId(res.job_id);
+                      },
+                    })
+                  }
+                  selectedRoverProfileId={selectedRoverProfileId}
+                  onSelectRoverProfileId={setSelectedRoverProfileId}
+                  roverStartPx={roverStartPx}
+                  roverDestPx={roverDestPx}
+                  roverPickTarget={roverPickTarget}
+                  onSetRoverPickTarget={setRoverPickTarget}
+                  roverResult={roverResultsQuery.data?.latest ?? null}
+                  isSubmittingRover={planRoverMut.isPending}
+                  roverError={
+                    planRoverMut.error instanceof LunarisApiError
+                      ? planRoverMut.error.detail
+                      : planRoverMut.error?.message
+                  }
+                  onRunRoverRoute={(payload) =>
+                    planRoverMut.mutate(payload, {
+                      onSuccess: (res) => {
+                        setActiveJobId(res.job_id);
+                      },
+                    })
+                  }
+                  onSwitchTo2D={() => {
+                    if (isGeoreferenced && renderView === "globe") setRenderView("regional2d");
+                  }}
+                  compatDraft={missionDraft}
+                  compatResult={missionCompatResult as Record<string, unknown> | null}
                   gsdMPerPx={datasetMeta.data?.gsd_m_per_px ?? null}
-                  isPending={missionAssessMut.isPending}
-                  error={
+                  isCompatPending={missionAssessMut.isPending}
+                  compatError={
                     missionAssessMut.error instanceof LunarisApiError
                       ? missionAssessMut.error.detail
                       : missionAssessMut.error?.message
                   }
-                  onUpdateDraft={updateMissionDraft}
-                  onAssess={(req) => missionAssessMut.mutate(req)}
+                  onUpdateCompatDraft={updateMissionDraft}
+                  onAssessCompat={(req) => missionAssessMut.mutate(req)}
+                  theme={theme}
                 />
               )}
 

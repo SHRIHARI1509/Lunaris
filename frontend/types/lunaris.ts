@@ -636,3 +636,266 @@ export interface EvidenceDashboardResponse {
   scientific_disclaimer?: string;
   [key: string]: unknown;
 }
+
+export type NavigatorMissionMode = "LANDING" | "FOOTPRINT" | "ROVER";
+
+export interface LandingFootSpec {
+  foot_id: string;
+  offset_x_m: number;
+  offset_y_m: number;
+  shape: "circle" | "rectangle";
+  radius_m: number;
+  width_m: number;
+  length_m: number;
+}
+
+export interface BuiltinMissionProfile {
+  profile_id: string;
+  display_name: string;
+  mission_kind: "lander" | "rover";
+  profile_version: string;
+  body_shape?: "rectangle" | "circle" | "polygon";
+  body_width_m?: number;
+  body_length_m?: number;
+  landing_feet?: LandingFootSpec[];
+  horizontal_clearance_margin_m?: number;
+  rover_width_m?: number;
+  rover_length_m?: number;
+  horizontal_clearance_m?: number;
+  max_slope_deg: number;
+  max_roughness_m: number | null;
+  min_hazardous_obstacle_m: number;
+  min_observation_coverage_fraction?: number;
+  unknown_terrain_policy?: "BLOCKED" | "PENALIZED_EXPLORATORY";
+  position_sigma_m?: number;
+  orientation_sigma_deg?: number;
+  is_illustrative_profile: boolean;
+  disclaimer: string;
+}
+
+export interface LandingOptimizeRequestPayload {
+  profile_id?: string | null;
+  custom_profile?: Record<string, unknown> | null;
+  search_settings?: {
+    position_step_m?: number;
+    orientation_step_deg?: number;
+    refinement_position_step_m?: number;
+    refinement_orientation_step_deg?: number;
+    top_k?: number;
+    min_separation_m?: number;
+    max_exact_checks?: number;
+  };
+  screening_mode: "strict_scientific" | "exploratory_mapped_only";
+  force_recompute?: boolean;
+}
+
+export interface TerrainSampleStats {
+  terrain_available: boolean;
+  elevation_min_m: number | null;
+  elevation_max_m: number | null;
+  elevation_range_m: number | null;
+  slope_mean_deg: number | null;
+  slope_max_deg: number | null;
+  roughness_max_m: number | null;
+  valid_terrain_fraction: number;
+  dem_native_gsd_m: number | null;
+  sampling_baseline_note: string;
+}
+
+export interface CandidateConstraintEvaluation {
+  candidate_id: string;
+  x_m: number;
+  y_m: number;
+  theta_deg: number;
+  feasible: boolean;
+  reason_codes: string[];
+  nearest_obstacle_id: string | null;
+  nominal_clearance_m: number;
+  buffered_clearance_m: number;
+  footprint_area_m2: number;
+  buffered_area_m2: number;
+  mapped_obstacle_intersection_m2: number;
+  mapped_obstacle_exposure_fraction: number;
+  foot_intersections: string[];
+  outside_observed_area_m2: number;
+  observed_coverage_fraction: number;
+  unknown_intersection_m2: number;
+  unknown_exposure_fraction: number;
+  terrain_stats: TerrainSampleStats;
+  boundary_contact_violation: boolean;
+  constraint_checks: Record<string, boolean>;
+}
+
+export interface LandingCandidateRecord {
+  rank: number | null;
+  candidate_id: string;
+  screening_classification:
+    | "DETERMINISTIC_CANDIDATE_SCREENING"
+    | "LIMITED_MAPPED_OBSTACLE_SCREENING_ONLY";
+  ranking_method: string;
+  evaluation: CandidateConstraintEvaluation;
+  body_polygon_projected_m: Array<[number, number]>;
+  body_polygon_px: Array<[number, number]>;
+  body_polygon_lunar_lon_lat_deg: Array<[number, number]> | null;
+  foot_polygons_projected_m: Array<Array<[number, number]>>;
+  foot_polygons_px: Array<Array<[number, number]>>;
+  buffered_polygon_projected_m: Array<[number, number]>;
+  buffered_polygon_px: Array<[number, number]>;
+  center_px: [number, number];
+  center_lunar_lon_lat_deg: [number, number] | null;
+  explanation: string;
+  limitations: string[];
+}
+
+export interface BaselineComparisonRecord {
+  method_id: "fixed_threshold" | "centre_point" | "lunaris_exact_footprint";
+  method_label: string;
+  candidate_centers_considered: number;
+  method_accepted_positions: number;
+  exact_feasible_verified: number;
+  false_acceptance_count: number;
+  retained_candidate_fraction: number;
+  best_pose_nominal_clearance_m: number | null;
+  best_pose_obstacle_intersection_m2: number | null;
+  best_pose_unknown_fraction: number | null;
+  best_pose_reason_codes: string[];
+  representative_pose_xy_theta: [number, number, number] | null;
+  representative_pose_px: [number, number] | null;
+  notes: string[];
+}
+
+export interface LandingGateAssessment {
+  outcome_status:
+    | "SUPPORTED"
+    | "LIMITED_SCREENING_ONLY"
+    | "INSUFFICIENT_EVIDENCE"
+    | "UNSUPPORTED"
+    | "NO_FEASIBLE_CANDIDATE";
+  full_suitability_supported: boolean;
+  exploratory_screening_permitted: boolean;
+  blocking_reasons: string[];
+  scientific_limitations: string[];
+  recommended_actions: string[];
+  nominal_obstacle_px: number | null;
+  applicable_empirical_recall: number | null;
+  g1_validated: boolean;
+  height_evidence_available: boolean;
+  terrain_evidence_available: boolean;
+}
+
+export interface LandingOptimizationResult {
+  result_id: string;
+  analysis_id: string | null;
+  revision_id: string;
+  hazard_version: number;
+  mission_cache_key: string;
+  cache_hit: boolean;
+  ai_inference_reexecuted: boolean;
+  profile: Record<string, unknown>;
+  screening_mode: "strict_scientific" | "exploratory_mapped_only";
+  outcome_status: LandingGateAssessment["outcome_status"];
+  gate_assessment: LandingGateAssessment;
+  candidates: LandingCandidateRecord[];
+  exploratory_candidates: LandingCandidateRecord[];
+  baselines: BaselineComparisonRecord[];
+  search_diagnostics: Record<string, unknown>;
+  coordinate_system_mode: CoordinateSystemMode;
+  crs_id: LunarCrsId | null;
+  provenance: Record<string, unknown>;
+  scientific_limitations: string[];
+  is_flight_certified: boolean;
+  created_utc: string;
+  result_sha256?: string;
+}
+
+export interface RoverRouteRequestPayload {
+  profile_id?: string | null;
+  custom_profile?: Record<string, unknown> | null;
+  start: { x_m?: number; y_m?: number; px?: number; py?: number; lon_deg?: number; lat_deg?: number };
+  destination: { x_m?: number; y_m?: number; px?: number; py?: number; lon_deg?: number; lat_deg?: number };
+  allow_exploratory_mapped_only?: boolean;
+  force_recompute?: boolean;
+}
+
+export interface RoverRouteSegmentCheck {
+  segment_index: number;
+  start_xy_m: [number, number];
+  end_xy_m: [number, number];
+  length_m: number;
+  intersects_inflated_obstacle: boolean;
+  intersects_unknown: boolean;
+  outside_observed_region: boolean;
+  max_slope_deg: number | null;
+  missing_terrain_fraction: number;
+  valid: boolean;
+  reason_codes: string[];
+}
+
+export interface RoverRouteResult {
+  result_id: string;
+  analysis_id: string | null;
+  revision_id: string;
+  hazard_version: number;
+  mission_cache_key: string;
+  cache_hit: boolean;
+  ai_inference_reexecuted: boolean;
+  status: "FEASIBLE_UNDER_MAPPED_CONSTRAINTS" | "EVIDENCE_LIMITED" | "UNSUPPORTED" | "UNAVAILABLE";
+  feasible: boolean;
+  rover_profile: Record<string, unknown>;
+  start_xy_m: [number, number];
+  end_xy_m: [number, number];
+  start_px: [number, number];
+  end_px: [number, number];
+  start_lon_lat_deg: [number, number] | null;
+  end_lon_lat_deg: [number, number] | null;
+  waypoints_projected_m: Array<[number, number]>;
+  waypoints_px: Array<[number, number]>;
+  waypoints_lon_lat_deg: Array<[number, number]> | null;
+  elevation_profile_m: Array<number | null>;
+  route_length_m: number | null;
+  straight_line_distance_m: number;
+  total_route_cost: number | null;
+  min_mapped_obstacle_clearance_m: number | null;
+  slope_mean_deg: number | null;
+  slope_max_deg: number | null;
+  roughness_max_m: number | null;
+  unknown_exposure_fraction: number | null;
+  observed_coverage_fraction: number;
+  expanded_grid_nodes: number;
+  segment_checks: RoverRouteSegmentCheck[];
+  reason_codes: string[];
+  explanation: string;
+  scientific_limitations: string[];
+  diagnostics: Record<string, unknown>;
+  coordinate_system_mode: CoordinateSystemMode;
+  crs_id: LunarCrsId | null;
+  traversability_grid_meta: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+  is_traversability_guaranteed: boolean;
+  created_utc: string;
+  result_sha256?: string;
+}
+
+export interface MissionJobAcceptedResponse {
+  analysis_id: string;
+  job_id: string;
+  mission_kind: "LANDING" | "ROVER";
+  status: string;
+  job_url: string;
+  results_url: string;
+}
+
+export interface MissionResultsListResponse<T> {
+  analysis_id: string;
+  mission_kind: "LANDING" | "ROVER";
+  count: number;
+  results: Array<{
+    result_id: string;
+    profile_id: string;
+    status: string;
+    result_sha256: string;
+    created_utc: string;
+    summary: Record<string, unknown>;
+  }>;
+  latest: T | null;
+}

@@ -7,6 +7,7 @@ import type {
   ArtifactMetadataResponse,
   BoulderDetailResponse,
   BoulderSpatialResponse,
+  BuiltinMissionProfile,
   DatasetMetadataResponse,
   DatasetSummaryResponse,
   DatasetUploadResponse,
@@ -21,8 +22,12 @@ import type {
   JobCancelResponse,
   JobEventItem,
   JobStatusResponse,
+  LandingOptimizationResult,
+  LandingOptimizeRequestPayload,
   MissionAssessResponse,
+  MissionJobAcceptedResponse,
   MissionRequirementsInput,
+  MissionResultsListResponse,
   ModelCapabilitiesResponse,
   ModelDetailResponse,
   ModelSummaryResponse,
@@ -33,6 +38,8 @@ import type {
   RevisionRestoreRequest,
   RevisionSummaryResponse,
   RootInfoResponse,
+  RoverRouteRequestPayload,
+  RoverRouteResult,
   TerrainGridResponse,
   TerrainMetadataResponse,
   VisualizationLayerRegistryResponse,
@@ -535,6 +542,70 @@ export class LunarisApiClient {
 
   buildDatasetPreviewUrl(datasetId: string, maxDim = 512): string {
     return `${this.baseUrl}/v1/datasets/${encodeURIComponent(datasetId)}/preview?max_dim=${maxDim}`;
+  }
+
+  // ---- Stage 06A/06B/06C Navigator Mission Planning Endpoints ----
+
+  listMissionProfiles(opts?: ApiRequestOptions): Promise<{ profiles: BuiltinMissionProfile[] }> {
+    return this.requestJson<{ profiles: BuiltinMissionProfile[] }>(
+      "/v1/mission-profiles",
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  submitLandingOptimization(
+    analysisId: string,
+    payload: LandingOptimizeRequestPayload,
+    opts?: ApiRequestOptions
+  ): Promise<MissionJobAcceptedResponse> {
+    return this.requestJson<MissionJobAcceptedResponse>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/landing`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      opts
+    );
+  }
+
+  listLandingResults(
+    analysisId: string,
+    opts?: ApiRequestOptions
+  ): Promise<MissionResultsListResponse<LandingOptimizationResult>> {
+    return this.requestJson<MissionResultsListResponse<LandingOptimizationResult>>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/landing`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  submitRoverRoute(
+    analysisId: string,
+    payload: RoverRouteRequestPayload,
+    opts?: ApiRequestOptions
+  ): Promise<MissionJobAcceptedResponse> {
+    return this.requestJson<MissionJobAcceptedResponse>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/rover`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      opts
+    );
+  }
+
+  listRoverResults(
+    analysisId: string,
+    opts?: ApiRequestOptions
+  ): Promise<MissionResultsListResponse<RoverRouteResult>> {
+    return this.requestJson<MissionResultsListResponse<RoverRouteResult>>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/rover`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
   }
 }
 

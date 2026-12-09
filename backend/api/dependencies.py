@@ -26,6 +26,7 @@ from backend.repositories import (
     DatasetRepository,
     HazardVersionRepository,
     JobRepository,
+    MissionResultRepository,
     ModelRepository,
     PostgresAnalysisRepository,
     PostgresArtifactRepository,
@@ -33,6 +34,7 @@ from backend.repositories import (
     PostgresDatasetRepository,
     PostgresHazardVersionRepository,
     PostgresJobRepository,
+    PostgresMissionResultRepository,
     PostgresModelRepository,
     PostgresProjectRepository,
     PostgresRevisionRepository,
@@ -44,6 +46,7 @@ from backend.repositories import (
     SQLiteDatasetRepository,
     SQLiteHazardVersionRepository,
     SQLiteJobRepository,
+    SQLiteMissionResultRepository,
     SQLiteModelRepository,
     SQLiteProjectRepository,
     SQLiteRevisionRepository,
@@ -53,6 +56,7 @@ from backend.services import (
     ArtifactService,
     DatasetService,
     JobService,
+    MissionService,
     ModelLifecycleManager,
     ModelRegistryService,
     ReadinessCacheService,
@@ -86,6 +90,7 @@ class AppContainer:
     job_repo: JobRepository
     artifact_repo: ArtifactRepository
     boulder_spatial_repo: BoulderSpatialRepository
+    mission_repo: MissionResultRepository
     model_service: ModelRegistryService
     dataset_service: DatasetService
     artifact_service: ArtifactService
@@ -93,6 +98,7 @@ class AppContainer:
     job_service: JobService
     analysis_service: AnalysisService
     visualization_service: VisualizationService
+    mission_service: MissionService
 
     def shutdown(self) -> None:
         if self.worker_service is not None:
@@ -137,6 +143,7 @@ def build_app_container(
         job_repo: JobRepository = PostgresJobRepository(db)
         artifact_repo: ArtifactRepository = PostgresArtifactRepository(db)
         boulder_spatial_repo: BoulderSpatialRepository = PostgresBoulderSpatialRepository(db)
+        mission_repo: MissionResultRepository = PostgresMissionResultRepository(db)
     else:
         assert cfg.sqlite_db_path is not None
         db = SQLiteDatabase(cfg.sqlite_db_path)
@@ -150,6 +157,7 @@ def build_app_container(
         job_repo = SQLiteJobRepository(db)
         artifact_repo = SQLiteArtifactRepository(db)
         boulder_spatial_repo = SQLiteBoulderSpatialRepository(db)
+        mission_repo = SQLiteMissionResultRepository(db)
 
     model_svc = ModelRegistryService(settings=cfg, model_repo=model_repo)
     metrics_collector = BackendMetricsCollector()
@@ -202,6 +210,13 @@ def build_app_container(
         artifact_service=artifact_svc,
         storage=storage,
     )
+    mission_svc = MissionService(
+        analysis_repo=analysis_repo,
+        mission_repo=mission_repo,
+        science_service=science_svc,
+        job_service=job_svc,
+        artifact_service=artifact_svc,
+    )
 
     container = AppContainer(
         settings=cfg,
@@ -223,6 +238,7 @@ def build_app_container(
         job_repo=job_repo,
         artifact_repo=artifact_repo,
         boulder_spatial_repo=boulder_spatial_repo,
+        mission_repo=mission_repo,
         model_service=model_svc,
         dataset_service=dataset_svc,
         artifact_service=artifact_svc,
@@ -230,6 +246,7 @@ def build_app_container(
         job_service=job_svc,
         analysis_service=analysis_svc,
         visualization_service=vis_svc,
+        mission_service=mission_svc,
     )
     register_worker_context(container)
     return container

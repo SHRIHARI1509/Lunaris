@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { HazardConfigurationInput, MissionRequirementsInput } from "@/types/lunaris";
+import type {
+  HazardConfigurationInput,
+  MissionRequirementsInput,
+  NavigatorMissionMode,
+} from "@/types/lunaris";
 
 export type GlobeMode = "discovery" | "exploration";
 export type ViewportRenderMode = "globe" | "regional2d" | "terrain3d";
@@ -123,6 +127,17 @@ export interface WorkspaceState {
   missionDraft: MissionRequirementsInput;
   polygonDraft: PolygonDraftState;
 
+  // Stage 06 Navigator State (LANDING / FOOTPRINT / ROVER)
+  navigatorMode: NavigatorMissionMode;
+  selectedLanderProfileId: string;
+  landingScreeningMode: "strict_scientific" | "exploratory_mapped_only";
+  selectedCandidateId: string | null;
+  activeBaselineOverlay: "lunaris_exact_footprint" | "fixed_threshold" | "centre_point";
+  selectedRoverProfileId: string;
+  roverStartPx: [number, number] | null;
+  roverDestPx: [number, number] | null;
+  roverPickTarget: "start" | "destination" | null;
+
   // Panel layout, theme & immersion
   theme: AppTheme;
   reducedMotionPref: ReducedMotionPref;
@@ -187,6 +202,15 @@ export interface WorkspaceState {
   togglePanel: (panel: "left" | "right" | "bottom") => void;
   setPanelWidth: (panel: "left" | "right", width: number) => void;
   setActiveRightTab: (tab: RightPanelTab) => void;
+  setNavigatorMode: (mode: NavigatorMissionMode) => void;
+  setSelectedLanderProfileId: (id: string) => void;
+  setLandingScreeningMode: (mode: "strict_scientific" | "exploratory_mapped_only") => void;
+  setSelectedCandidateId: (id: string | null) => void;
+  setActiveBaselineOverlay: (method: "lunaris_exact_footprint" | "fixed_threshold" | "centre_point") => void;
+  setSelectedRoverProfileId: (id: string) => void;
+  setRoverStartPx: (pt: [number, number] | null) => void;
+  setRoverDestPx: (pt: [number, number] | null) => void;
+  setRoverPickTarget: (target: "start" | "destination" | null) => void;
   resetWorkspacePreferences: () => void;
 }
 
@@ -256,6 +280,16 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       missionDraft: { ...DEFAULT_MISSION_REQUIREMENTS },
       polygonDraft: { ...INITIAL_POLYGON_DRAFT },
 
+      navigatorMode: "LANDING",
+      selectedLanderProfileId: "heavy_lander_8m",
+      landingScreeningMode: "strict_scientific",
+      selectedCandidateId: null,
+      activeBaselineOverlay: "lunaris_exact_footprint",
+      selectedRoverProfileId: "standard_rover_illustrative",
+      roverStartPx: [140, 420],
+      roverDestPx: [680, 380],
+      roverPickTarget: null,
+
       theme: "dark",
       reducedMotionPref: "system",
       presentationMode: false,
@@ -274,6 +308,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           activeDatasetId: datasetId,
           selectedBoulderId: null,
           selectedCell: null,
+          selectedCandidateId: null,
+          roverPickTarget: null,
           polygonDraft: { ...INITIAL_POLYGON_DRAFT },
         }),
       setActiveAnalysisId: (analysisId) =>
@@ -281,6 +317,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           activeAnalysisId: analysisId,
           selectedBoulderId: null,
           selectedCell: null,
+          selectedCandidateId: null,
+          roverPickTarget: null,
           polygonDraft: { ...INITIAL_POLYGON_DRAFT },
         }),
       setActiveJobId: (activeJobId) => set({ activeJobId }),
@@ -440,6 +478,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return panel === "left" ? { leftPanelWidth: clamped } : { rightPanelWidth: clamped };
         }),
       setActiveRightTab: (activeRightTab) => set({ activeRightTab }),
+      setNavigatorMode: (navigatorMode) => set({ navigatorMode, roverPickTarget: null }),
+      setSelectedLanderProfileId: (selectedLanderProfileId) => set({ selectedLanderProfileId }),
+      setLandingScreeningMode: (landingScreeningMode) => set({ landingScreeningMode }),
+      setSelectedCandidateId: (selectedCandidateId) => set({ selectedCandidateId }),
+      setActiveBaselineOverlay: (activeBaselineOverlay) => set({ activeBaselineOverlay }),
+      setSelectedRoverProfileId: (selectedRoverProfileId) => set({ selectedRoverProfileId }),
+      setRoverStartPx: (roverStartPx) => set({ roverStartPx }),
+      setRoverDestPx: (roverDestPx) => set({ roverDestPx }),
+      setRoverPickTarget: (roverPickTarget) => set({ roverPickTarget }),
       resetWorkspacePreferences: () =>
         set({
           theme: "dark",
@@ -458,6 +505,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           hazardDraft: { ...DEFAULT_HAZARD_CONFIG },
           missionDraft: { ...DEFAULT_MISSION_REQUIREMENTS },
           polygonDraft: { ...INITIAL_POLYGON_DRAFT },
+          navigatorMode: "LANDING",
+          roverPickTarget: null,
         }),
     }),
     {
