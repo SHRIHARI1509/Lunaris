@@ -52,6 +52,13 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
     job = job_repo.get(job_id)
     if job is None:
         raise RuntimeError(f"Unknown job_id dispatched to worker: {job_id}")
+    aid = job["analysis_id"]
+    jtype = job["job_type"]
+    payload = job["payload"]
+    is_primary_analysis = jtype == "ANALYZE_REGION"
+    prior_row = analysis_repo.get(aid) or {}
+    prior_execution_state = str(prior_row.get("execution_state") or "PENDING")
+
     if job["status"] == "CANCELLED" or job["cancel_requested"]:
         job_repo.update_progress(
             job_id,
@@ -61,12 +68,10 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
             message="Job skipped because cancellation was requested prior to start.",
             error="Cancelled by caller.",
         )
-        analysis_repo.update_state(job["analysis_id"], execution_state="CANCELLED")
+        if is_primary_analysis:
+            analysis_repo.update_state(aid, execution_state="CANCELLED")
         return {"job_id": job_id, "status": "CANCELLED"}
 
-    aid = job["analysis_id"]
-    jtype = job["job_type"]
-    payload = job["payload"]
     cancel_tok = CancellationToken()
 
     # Background heartbeat + DB cancel_requested watcher thread
@@ -106,7 +111,11 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
             message=f"Worker started {jtype} (attempt {job['attempts'] + 1}).",
             increment_attempts=True,
         )
-        analysis_repo.update_state(aid, execution_state="RUNNING", latest_job_id=job_id)
+        analysis_repo.update_state(
+            aid,
+            execution_state="RUNNING" if is_primary_analysis else prior_execution_state,
+            latest_job_id=job_id,
+        )
 
         with lock:
             cur_chk = job_repo.get(job_id)
@@ -152,7 +161,11 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
             message="Worker cancelled cooperatively; no partial artifacts published.",
             error=str(exc),
         )
-        analysis_repo.update_state(aid, execution_state="CANCELLED", latest_job_id=job_id)
+        analysis_repo.update_state(
+            aid,
+            execution_state="CANCELLED" if is_primary_analysis else prior_execution_state,
+            latest_job_id=job_id,
+        )
         return {"job_id": job_id, "status": "CANCELLED"}
     except Exception as exc:
         if metrics is not None:
@@ -166,7 +179,11 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
             message=f"Worker failure: {type(exc).__name__}: {exc}",
             error=f"{type(exc).__name__}: {exc}",
         )
-        analysis_repo.update_state(aid, execution_state="FAILED", latest_job_id=job_id)
+        analysis_repo.update_state(
+            aid,
+            execution_state="FAILED" if is_primary_analysis else prior_execution_state,
+            latest_job_id=job_id,
+        )
         return {"job_id": job_id, "status": "FAILED", "error": str(exc)}
     finally:
         stop_hb.set()

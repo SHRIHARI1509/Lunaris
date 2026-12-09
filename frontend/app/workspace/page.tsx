@@ -1,18 +1,21 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
+  Command,
   Compass,
   Crosshair,
   Globe,
+  HelpCircle,
   Layers,
   Map as MapIcon,
   Maximize2,
   Minimize2,
   Moon,
+  Mountain,
   PanelBottomClose,
   PanelBottomOpen,
   PanelLeftClose,
@@ -20,6 +23,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Play,
+  Presentation,
   RotateCcw,
   Settings,
   ShieldAlert,
@@ -29,51 +33,76 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { CommandPalette, type PaletteCommand } from "@/components/command/CommandPalette";
+import { KeyboardShortcutsModal } from "@/components/command/KeyboardShortcutsModal";
+import { GuidedDemoOverlay, type GuidedStepSpec } from "@/components/demo/GuidedDemoOverlay";
 import { DatasetUploadModal } from "@/components/datasets/DatasetUploadModal";
 import { ConnectionAndGateBar } from "@/components/feedback/ConnectionAndGateBar";
 import { HazardControlsPanel } from "@/components/hazards/HazardControlsPanel";
+import { JobsAndExportsPanel } from "@/components/jobs/JobsAndExportsPanel";
 import { LayerManagerPanel } from "@/components/layers/LayerManagerPanel";
+import { HumanVerificationPanel } from "@/components/reviews/HumanVerificationPanel";
+import { BoulderCatalogueTable } from "@/components/scientific/BoulderCatalogueTable";
 import { BoulderInspector } from "@/components/scientific/BoulderInspector";
 import { CellInspectorPanel } from "@/components/scientific/CellInspectorPanel";
+import { EvidenceDashboardPanel } from "@/components/scientific/EvidenceDashboardPanel";
 import { MissionCompatibilityPanel } from "@/components/scientific/MissionCompatibilityPanel";
-import { ProvenanceAndEvidenceCard } from "@/components/scientific/ProvenanceAndEvidenceCard";
 import { Button, ErrorBanner, HazardClassBadge } from "@/components/ui/Primitives";
 import { CesiumDynamicHost } from "@/components/viewer/CesiumDynamicHost";
-import Regional2DCanvas from "@/components/viewer/Regional2DCanvas";
+import LunarTerrain3DViewer from "@/components/viewer/LunarTerrain3DViewer";
+import Regional2DCanvas, { resolveFeaturePixelGeometry } from "@/components/viewer/Regional2DCanvas";
 import {
   useAnalysesQuery,
   useAnalysisDetailQuery,
   useAnalysisStatusQuery,
   useBoulderDetailQuery,
   useBoulderSpatialQuery,
+  useCancelJobMutation,
+  useCreateExportMutation,
   useDatasetMetadataQuery,
   useDatasetsQuery,
   useEvidenceSummaryQuery,
+  useExportsQuery,
   useHazardRecalculateMutation,
   useHazardSummaryQuery,
   useHealthQuery,
+  useJobEventsQuery,
+  useJobStatusQuery,
   useLayersQuery,
   useMissionAssessMutation,
   useModelDetailQuery,
   useModelsQuery,
   usePointInspectMutation,
   useReadinessQuery,
+  useRestoreRevisionMutation,
+  useRevisionsQuery,
   useStartAnalysisMutation,
+  useSubmitReviewMutation,
+  useTerrainGridQuery,
+  useTerrainMetadataQuery,
 } from "@/hooks/useLunarisQueries";
 import { DEFAULT_BACKEND_URL, lunarisApi, LunarisApiError } from "@/lib/api/client";
 import { formatLunarLonLat, shortHash } from "@/lib/utilities/format";
-import { useWorkspaceStore, type SelectedCellTarget } from "@/stores/workspaceStore";
+import {
+  useWorkspaceStore,
+  type ReducedMotionPref,
+  type RightPanelTab,
+  type SelectedCellTarget,
+} from "@/stores/workspaceStore";
 
 function WorkspaceInner() {
   const searchParams = useSearchParams();
   const {
     activeDatasetId,
     activeAnalysisId,
+    activeJobId,
     selectedModelId,
     selectedInferenceProfile,
     selectedExecutionMode,
     globeMode,
     renderView,
+    verticalExaggeration,
+    activeTerrainOverlayId,
     cameraCommand,
     cameraReadout,
     selectedBoulderId,
@@ -84,7 +113,13 @@ function WorkspaceInner() {
     boulderFilters,
     hazardDraft,
     missionDraft,
+    polygonDraft,
     theme,
+    reducedMotionPref,
+    presentationMode,
+    commandPaletteOpen,
+    shortcutsModalOpen,
+    guidedDemo,
     leftPanelCollapsed,
     rightPanelCollapsed,
     bottomPanelCollapsed,
@@ -93,9 +128,12 @@ function WorkspaceInner() {
     activeRightTab,
     setActiveDatasetId,
     setActiveAnalysisId,
+    setActiveJobId,
     setModelAndProfile,
     setGlobeMode,
     setRenderView,
+    setVerticalExaggeration,
+    setActiveTerrainOverlayId,
     dispatchCameraCommand,
     setCameraReadout,
     selectBoulder,
@@ -108,9 +146,26 @@ function WorkspaceInner() {
     updateHazardDraft,
     resetHazardDraft,
     updateMissionDraft,
+    startPolygonDraft,
+    setPolygonPoints,
+    undoPolygonEdit,
+    redoPolygonEdit,
+    setSelectedVertexIndex,
+    cancelPolygonDraft,
     toggleTheme,
+    setReducedMotionPref,
+    togglePresentationMode,
+    setPresentationMode,
+    setCommandPaletteOpen,
+    setShortcutsModalOpen,
+    startGuidedDemo,
+    setGuidedDemoStep,
+    toggleGuidedDemoPause,
+    exitGuidedDemo,
     togglePanel,
+    setPanelWidth,
     setActiveRightTab,
+    resetWorkspacePreferences,
   } = useWorkspaceStore();
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -129,36 +184,86 @@ function WorkspaceInner() {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute("data-reduced-motion", reducedMotionPref);
+  }, [reducedMotionPref]);
+
+  const effectiveReducedMotion =
+    reducedMotionPref === "reduce" ||
+    (reducedMotionPref === "system" &&
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
   const health = useHealthQuery();
   const readiness = useReadinessQuery();
   const models = useModelsQuery();
   const datasets = useDatasetsQuery();
   const analyses = useAnalysesQuery();
 
-  // Auto-select latest completed analysis for active dataset when none is pinned yet
+  const demoAppliedRef = useRef(false);
+  const justCreatedAnalysisRef = useRef<string | null>(null);
+
+  // Launch guided Apollo 17 tour cleanly once when `?tour=1` is passed
+  useEffect(() => {
+    if (searchParams.get("tour") === "1" && !guidedDemo.active) {
+      startGuidedDemo();
+    }
+    if (searchParams.get("action") === "new-analysis") {
+      setUploadModalOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  // Auto-select latest completed analysis for active dataset cleanly without overriding new jobs
   useEffect(() => {
     if (!analyses.data || analyses.data.length === 0) return;
-    const isDemoParam = searchParams.get("demo") === "apollo17";
-    const stillExists = activeAnalysisId && analyses.data.some((a) => a.analysis_id === activeAnalysisId);
-    if (!stillExists || isDemoParam) {
-      const targetDs = isDemoParam ? "apollo17" : activeDatasetId;
+
+    const isDemoParam = searchParams.get("demo") === "apollo17" && !demoAppliedRef.current;
+    if (isDemoParam) {
+      demoAppliedRef.current = true;
+      setActiveDatasetId("apollo17");
+      const demoAn =
+        analyses.data.find(
+          (a) =>
+            a.dataset_id === "apollo17" &&
+            (a.execution_state === "COMPLETED" || a.execution_state === "COMPLETED_WITH_LIMITATIONS")
+        ) ?? analyses.data.find((a) => a.dataset_id === "apollo17");
+      if (demoAn) {
+        setActiveAnalysisId(demoAn.analysis_id);
+      }
+      return;
+    }
+
+    if (activeAnalysisId && justCreatedAnalysisRef.current === activeAnalysisId) {
+      return;
+    }
+
+    const activeRow = analyses.data.find((a) => a.analysis_id === activeAnalysisId);
+    const belongsToActiveDs = Boolean(activeRow && activeRow.dataset_id === activeDatasetId);
+    if (!belongsToActiveDs) {
       const completed =
         analyses.data.find(
           (a) =>
-            a.dataset_id === targetDs &&
+            a.dataset_id === activeDatasetId &&
             (a.execution_state === "COMPLETED" || a.execution_state === "COMPLETED_WITH_LIMITATIONS")
-        ) ?? analyses.data.find((a) => a.dataset_id === targetDs);
-      if (completed && completed.analysis_id !== activeAnalysisId) {
-        setActiveAnalysisId(completed.analysis_id);
-      }
+        ) ?? analyses.data.find((a) => a.dataset_id === activeDatasetId);
+      setActiveAnalysisId(completed?.analysis_id ?? null);
     }
-  }, [analyses.data, activeAnalysisId, activeDatasetId, searchParams, setActiveAnalysisId]);
+  }, [analyses.data, activeAnalysisId, activeDatasetId, searchParams, setActiveDatasetId, setActiveAnalysisId]);
 
   const startAnalysisMut = useStartAnalysisMutation();
   const statusQuery = useAnalysisStatusQuery(activeAnalysisId, startAnalysisMut.isPending);
   const effectiveState = statusQuery.data?.execution_state;
   const isCompleted =
     effectiveState === "COMPLETED" || effectiveState === "COMPLETED_WITH_LIMITATIONS";
+
+  // Automatically track latest job_id on the active analysis so SSE / reconnection survives navigation
+  useEffect(() => {
+    const serverJob = statusQuery.data?.latest_job_id ?? null;
+    if (serverJob && !activeJobId) {
+      setActiveJobId(serverJob);
+    }
+  }, [statusQuery.data?.latest_job_id, activeJobId, setActiveJobId]);
 
   const datasetMeta = useDatasetMetadataQuery(activeDatasetId);
   const modelDetail = useModelDetailQuery(selectedModelId);
@@ -168,10 +273,49 @@ function WorkspaceInner() {
   const evidenceQuery = useEvidenceSummaryQuery(activeAnalysisId, isCompleted);
   const bouldersSpatialQuery = useBoulderSpatialQuery(activeAnalysisId, boulderFilters, isCompleted);
   const boulderDetailQuery = useBoulderDetailQuery(activeAnalysisId, selectedBoulderId);
+  const revisionsQuery = useRevisionsQuery(activeAnalysisId, isCompleted);
+  const exportsQuery = useExportsQuery(activeAnalysisId, isCompleted);
+  const jobStatusQuery = useJobStatusQuery(activeJobId, Boolean(activeJobId));
+  const isJobTerminal = ["COMPLETED", "SUCCEEDED", "FAILED", "CANCELLED"].includes(
+    jobStatusQuery.data?.status ?? ""
+  );
+  const jobEventsQuery = useJobEventsQuery(activeJobId, Boolean(activeJobId), isJobTerminal);
+
+  // Auto-refresh analysis queries when an attached background job finishes (review, restore, export, inference)
+  useEffect(() => {
+    const js = jobStatusQuery.data?.status;
+    if (js === "COMPLETED" || js === "SUCCEEDED") {
+      void statusQuery.refetch();
+      void layersQuery.refetch();
+      void hazardSummaryQuery.refetch();
+      void bouldersSpatialQuery.refetch();
+      void revisionsQuery.refetch();
+      void exportsQuery.refetch();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobStatusQuery.data?.status, jobStatusQuery.data?.updated_utc]);
+
+  // Tier B (non-georeferenced) imagery automatically enforces 2D Image-Local Canvas
+  const isGeoreferenced = datasetMeta.data?.coordinate_system_mode !== "image_local";
+  const effectiveRenderView = isGeoreferenced ? renderView : "regional2d";
+
+  const terrainMetaQuery = useTerrainMetadataQuery(
+    activeAnalysisId,
+    isCompleted && (effectiveRenderView === "terrain3d" || isGeoreferenced)
+  );
+  const terrainGridQuery = useTerrainGridQuery(
+    activeAnalysisId,
+    2,
+    isCompleted && effectiveRenderView === "terrain3d" && Boolean(terrainMetaQuery.data?.available)
+  );
 
   const hazardRecalcMut = useHazardRecalculateMutation(activeAnalysisId);
   const missionAssessMut = useMissionAssessMutation(activeAnalysisId);
   const pointInspectMut = usePointInspectMutation(activeAnalysisId);
+  const cancelJobMut = useCancelJobMutation();
+  const submitReviewMut = useSubmitReviewMutation(activeAnalysisId);
+  const restoreRevMut = useRestoreRevisionMutation(activeAnalysisId);
+  const createExportMut = useCreateExportMutation(activeAnalysisId);
 
   // Trigger a fresh analysis run automatically if Apollo 17 demo is opened with zero analyses in DB
   useEffect(() => {
@@ -199,10 +343,6 @@ function WorkspaceInner() {
       );
     }
   }, [analyses.data, health.data?.status, startAnalysisMut, setActiveAnalysisId]);
-
-  // Tier B (non-georeferenced) imagery automatically enforces 2D Image-Local Canvas
-  const isGeoreferenced = datasetMeta.data?.coordinate_system_mode !== "image_local";
-  const effectiveRenderView = isGeoreferenced ? renderView : "regional2d";
 
   const layers = useMemo(() => layersQuery.data?.layers ?? [], [layersQuery.data]);
   const boulders = useMemo(
@@ -239,31 +379,479 @@ function WorkspaceInner() {
       },
       {
         onSuccess: (accepted) => {
+          justCreatedAnalysisRef.current = accepted.analysis_id;
           setActiveAnalysisId(accepted.analysis_id);
+          setActiveJobId(accepted.job_id);
+          setActiveRightTab("jobs");
         },
       }
     );
   };
 
   const toggleFullscreen = async () => {
-    if (!document.fullscreenElement) {
-      await document.documentElement.requestFullscreen();
-      setIsFullscreen(true);
-    } else {
-      await document.exitFullscreen();
-      setIsFullscreen(false);
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch {
+      // Ignore environments restricting fullscreen
     }
   };
+
+  const beginPanelResize = (side: "left" | "right", startX: number, initialWidth: number) => {
+    const onMove = (e: MouseEvent) => {
+      const dx = e.clientX - startX;
+      setPanelWidth(side, side === "left" ? initialWidth + dx : initialWidth - dx);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  // Guided 16-Step Apollo 17 Scientific Walkthrough (TASK 07)
+  const guidedSteps: GuidedStepSpec[] = useMemo(
+    () => [
+      {
+        id: 1,
+        title: "LUNARIS V3.1 Objective & Honest Gates",
+        narrative:
+          "LUNARIS maps boulder hazards on the lunar surface with explicit scale, resolution, and G1/G2 gate transparency—never blending unknown terrain into false safety.",
+        highlightNote: "Notice G1: NOT_PASSED (EXP-C fallback) remains visibly anchored.",
+        onEnter: () => {
+          setRenderView("globe");
+          setGlobeMode("discovery");
+          setActiveRightTab("intelligence");
+        },
+      },
+      {
+        id: 2,
+        title: "Locate Apollo 17 Taurus-Littrow on the Moon Sphere",
+        narrative:
+          "The CesiumJS globe operates strictly on IAU_2015:30100 (R = 1,737,400 m spherical Moon), positioning the 504x504 m AOI at 20.19 deg N, 30.77 deg E.",
+        highlightNote: "Discovery Mode frames the Taurus-Littrow AOI offline with 0 CDN calls.",
+        onEnter: () => {
+          setRenderView("globe");
+          dispatchCameraCommand("fly_apollo17");
+        },
+      },
+      {
+        id: 3,
+        title: "Open Registered 0.6 m/px Regional Imagery",
+        narrative:
+          "Switch to the 2D Regional Canvas to inspect pixel-aligned NAC imagery via lunaris-local-pyramid-v1 with a true lunar metric scale bar.",
+        highlightNote: "Viewport switched to 2D Regional Canvas (840x840 px at 0.60 m/px).",
+        onEnter: () => {
+          setRenderView("regional2d");
+          dispatchCameraCommand("fit_analysis");
+        },
+      },
+      {
+        id: 4,
+        title: "Inspect Mapped Boulder Polygons",
+        narrative:
+          "Vector boundaries overlay directly in image space, sortable by Feret diameter, equivalent circular diameter, and raw detection confidence.",
+        highlightNote: "Displaying mapped Apollo 17 candidate footprints.",
+        onEnter: () => {
+          updateBoulderFilters({ showPolygons: true });
+          setActiveRightTab("intelligence");
+        },
+      },
+      {
+        id: 5,
+        title: "Select an Individual Boulder Candidate",
+        narrative:
+          "Select candidate orthomosaic_b0001 to query exact backend physical geometry rather than client-approximated area.",
+        highlightNote: "Selected orthomosaic_b0001 across 2D Canvas & Inspector.",
+        onEnter: () => {
+          if (boulders[0]) selectBoulder(boulders[0].properties.boulder_id);
+        },
+      },
+      {
+        id: 6,
+        title: "Audit Measurements & Missing Vertical Height",
+        narrative:
+          "Feret and circular diameter come from calibrated lunar GSD, while vertical photometry height remains honestly null where solar acquisition geometry is unavailable.",
+        highlightNote: "Height shows 'Unavailable (solar geometry missing)', never 0.",
+        onEnter: () => {
+          setActiveRightTab("intelligence");
+        },
+      },
+      {
+        id: 7,
+        title: "Enable Hazard Classification Layer",
+        narrative:
+          "Categorical hazard masks use nearest-neighbor sharp edges so HIGH_MAPPED_HAZARD, CAUTION, and UNKNOWN never blur.",
+        highlightNote: "Hazard layer & Terrain Slope visible in Left Layers drawer.",
+        onEnter: () => {
+          toggleLayer("hazard_classification", true);
+        },
+      },
+      {
+        id: 8,
+        title: "Adjust Illustrative Hazard Thresholds",
+        narrative:
+          "Open Hazard Controls to tune illustrative caution/high cutoffs in real time—without re-executing the AI detector.",
+        highlightNote: "Open Hazards tab -> Try Conservative or Permissive presets.",
+        onEnter: () => {
+          setActiveRightTab("hazards");
+        },
+      },
+      {
+        id: 9,
+        title: "Observe Fast Backend Cache Recalculation",
+        narrative:
+          "Threshold changes recalculate grid hazards synchronously from persisted evidence caches in tens of milliseconds.",
+        highlightNote: "Check Version hN badge and Cache HIT duration under Hazards.",
+        onEnter: () => {
+          setActiveRightTab("hazards");
+        },
+      },
+      {
+        id: 10,
+        title: "Explain UNKNOWN & Unsupported Detectability",
+        narrative:
+          "Under G1 unpassed fallback, LOW_MAPPED_HAZARD stays blocked at 0% and objects below the 5 px (3.0 m) provisional floor remain UNKNOWN.",
+        highlightNote: "Safe green zones are never fabricated over unvalidated detectability.",
+        onEnter: () => {
+          setActiveInspectLayerId("unknown_reason_mask");
+        },
+      },
+      {
+        id: 11,
+        title: "Switch to DEM-Derived 3D Apollo 17 Terrain",
+        narrative:
+          "Drape registered imagery/slope/hazards directly over the 2.0 m/px lunar DEM elevation mesh with adjustable visual exaggeration.",
+        highlightNote: "Viewport switched to DEM-Derived 3D Terrain (2.0 m/px).",
+        onEnter: () => {
+          setRenderView("terrain3d");
+        },
+      },
+      {
+        id: 12,
+        title: "Compare Illustrative Rover vs Lander Screening",
+        narrative:
+          "Rover (0.5 m) returns UNSUPPORTED at 0.60 m/px GSD, demonstrating scale-aware mission compatibility reasoning.",
+        highlightNote: "Open Mission tab -> Compare Rover vs Lander profiles.",
+        onEnter: () => {
+          setActiveRightTab("mission");
+        },
+      },
+      {
+        id: 13,
+        title: "Demonstrate Audited Human Verification",
+        narrative:
+          "Open Review & Polygon Editor to submit clearly labeled demonstration-only adjudication without overwriting AI baseline records.",
+        highlightNote: "Open Review tab (`is_demonstration_only` checked).",
+        onEnter: () => {
+          setRenderView("regional2d");
+          setActiveRightTab("review");
+        },
+      },
+      {
+        id: 14,
+        title: "Restore Baseline Revision Cleanly",
+        narrative:
+          "Revision History preserves every parent hash (`expected_parent_revision_id`) and supports audited restore to `rev_0000_ai_baseline`.",
+        highlightNote: "Revision Timeline visible in lower Review panel.",
+        onEnter: () => {
+          setActiveRightTab("review");
+        },
+      },
+      {
+        id: 15,
+        title: "Inspect 6-Domain Scientific Evidence Dashboard",
+        narrative:
+          "Audit source hashes, SFD diameter bins, model validation metrics, and explicit combined_accuracy_or_safety_pct = null.",
+        highlightNote: "Open Intel tab -> Inspect 6-domain evidence cards.",
+        onEnter: () => {
+          setActiveRightTab("evidence");
+        },
+      },
+      {
+        id: 16,
+        title: "Generate SHA-256 Verified Scientific Export",
+        narrative:
+          "Trigger `LUNARIS_ANALYSIS.zip` packaging with complete manifests, hazard rasters, revision audit, and checksum verification.",
+        highlightNote: "Open Exports tab -> Click Generate Scientific Export.",
+        onEnter: () => {
+          setActiveRightTab("jobs");
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [boulders]
+  );
+
+  // Command Palette Registry (TASK 04)
+  const paletteCommands: PaletteCommand[] = useMemo(
+    () => [
+      {
+        id: "open-apollo17",
+        category: "Dataset",
+        label: "Open Apollo 17 Demonstration",
+        keywords: "demo region reset",
+        run: () => {
+          setActiveDatasetId("apollo17");
+          setRenderView("globe");
+          dispatchCameraCommand("fly_apollo17");
+        },
+      },
+      {
+        id: "start-guided-tour",
+        category: "Demo",
+        label: "Start Guided 16-Step Apollo 17 Tour",
+        keywords: "walkthrough tutorial",
+        run: () => startGuidedDemo(),
+      },
+      {
+        id: "start-analysis",
+        category: "Analysis",
+        label: "Run Active Analysis Session",
+        keywords: "inference scan execute",
+        run: () => handleStartNewAnalysis(),
+      },
+      {
+        id: "open-upload",
+        category: "Dataset",
+        label: "Upload New Lunar Dataset (Tier A / Tier B)",
+        keywords: "geotiff png library",
+        run: () => setUploadModalOpen(true),
+      },
+      {
+        id: "view-globe",
+        category: "Viewport",
+        label: "Switch to 3D Lunar Globe",
+        shortcut: "1",
+        disabled: !isGeoreferenced,
+        disabledReason: "Tier B image-local dataset lacks lunar georeferencing",
+        run: () => setRenderView("globe"),
+      },
+      {
+        id: "view-2d",
+        category: "Viewport",
+        label: "Switch to 2D Regional Canvas",
+        shortcut: "2",
+        run: () => setRenderView("regional2d"),
+      },
+      {
+        id: "view-terrain3d",
+        category: "Viewport",
+        label: "Switch to DEM-Derived 3D Terrain",
+        shortcut: "3",
+        disabled: !isGeoreferenced || !terrainMetaQuery.data?.available,
+        disabledReason: "Requires registered DEM raster (unavailable on Tier B / image-local)",
+        run: () => setRenderView("terrain3d"),
+      },
+      {
+        id: "fit-region",
+        category: "Camera",
+        label: "Fit Active Lunar Region",
+        shortcut: "F",
+        run: () => dispatchCameraCommand("fit_analysis"),
+      },
+      {
+        id: "tab-catalogue",
+        category: "Inspect",
+        label: "Open Boulder Catalogue & Inspector",
+        run: () => setActiveRightTab("intelligence"),
+      },
+      {
+        id: "tab-intel",
+        category: "Science",
+        label: "Open Scientific Intelligence & Model Evidence",
+        run: () => setActiveRightTab("evidence"),
+      },
+      {
+        id: "tab-hazards",
+        category: "Hazards",
+        label: "Open Dynamic Hazard Controls",
+        run: () => setActiveRightTab("hazards"),
+      },
+      {
+        id: "tab-mission",
+        category: "Mission",
+        label: "Open Mission Compatibility Screening",
+        run: () => setActiveRightTab("mission"),
+      },
+      {
+        id: "tab-review",
+        category: "Review",
+        label: "Open Human Verification & Revision Timeline",
+        run: () => setActiveRightTab("review"),
+      },
+      {
+        id: "tab-exports",
+        category: "Exports",
+        label: "Open Live Jobs & Scientific Exports",
+        run: () => setActiveRightTab("jobs"),
+      },
+      {
+        id: "toggle-hazard-layer",
+        category: "Layers",
+        label: "Toggle Hazard Classification Layer",
+        run: () => toggleLayer("hazard_classification"),
+      },
+      {
+        id: "toggle-density-layer",
+        category: "Layers",
+        label: "Toggle Moving-Window Boulder Density Layer",
+        run: () => toggleLayer("boulder_density"),
+      },
+      {
+        id: "toggle-slope-layer",
+        category: "Layers",
+        label: "Toggle Terrain Slope Layer",
+        run: () => toggleLayer("terrain_slope"),
+      },
+      {
+        id: "toggle-presentation",
+        category: "View",
+        label: presentationMode ? "Exit Presentation Mode" : "Enter Presentation Mode",
+        run: () => togglePresentationMode(),
+      },
+      {
+        id: "toggle-theme",
+        category: "View",
+        label: `Switch to ${theme === "dark" ? "Light" : "Dark"} Theme`,
+        run: () => toggleTheme(),
+      },
+      {
+        id: "reset-workspace",
+        category: "Workspace",
+        label: "Reset Workspace Layout & Preferences",
+        run: () => resetWorkspacePreferences(),
+      },
+      {
+        id: "open-shortcuts",
+        category: "Help",
+        label: "Open Keyboard Shortcuts Reference",
+        shortcut: "?",
+        run: () => setShortcutsModalOpen(true),
+      },
+      {
+        id: "gated-solar",
+        category: "Gated",
+        label: "Run Shadow Height Photometry",
+        disabled: true,
+        disabledReason: "SOLAR_GEOMETRY_UNAVAILABLE: acquisition incidence/azimuth missing on Apollo 17 mosaic",
+        run: () => {},
+      },
+      {
+        id: "gated-e01",
+        category: "Gated",
+        label: "Select E01 GPU Retrained Detector",
+        disabled: true,
+        disabledReason: "Model checkpoint pending RTX 5070 GPU training & G1 validation",
+        run: () => {},
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isGeoreferenced, terrainMetaQuery.data?.available, presentationMode, theme]
+  );
+
+  // Global Keyboard Interaction System (TASK 05 — safely skips text fields!)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen(!commandPaletteOpen);
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (commandPaletteOpen) {
+          setCommandPaletteOpen(false);
+          return;
+        }
+        if (shortcutsModalOpen) {
+          setShortcutsModalOpen(false);
+          return;
+        }
+        if (uploadModalOpen) {
+          setUploadModalOpen(false);
+          return;
+        }
+        if (settingsOpen) {
+          setSettingsOpen(false);
+          return;
+        }
+        if (polygonDraft.mode !== "idle") {
+          cancelPolygonDraft();
+          return;
+        }
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isEditingInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (isEditingInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        if (polygonDraft.mode !== "idle") {
+          e.preventDefault();
+          if (e.shiftKey) redoPolygonEdit();
+          else undoPolygonEdit();
+        }
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === "1" && isGeoreferenced) {
+        setRenderView("globe");
+      } else if (e.key === "2") {
+        setRenderView("regional2d");
+      } else if (e.key === "3" && isGeoreferenced && terrainMetaQuery.data?.available) {
+        setRenderView("terrain3d");
+      } else if (e.key.toLowerCase() === "f") {
+        dispatchCameraCommand("fit_analysis");
+      } else if (e.key === "?") {
+        setShortcutsModalOpen(!shortcutsModalOpen);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    commandPaletteOpen,
+    shortcutsModalOpen,
+    uploadModalOpen,
+    settingsOpen,
+    polygonDraft.mode,
+    isGeoreferenced,
+    terrainMetaQuery.data?.available,
+    setCommandPaletteOpen,
+    setShortcutsModalOpen,
+    cancelPolygonDraft,
+    undoPolygonEdit,
+    redoPolygonEdit,
+    setRenderView,
+    dispatchCameraCommand,
+  ]);
 
   const missionCompatResult =
     missionAssessMut.data?.mission_compatibility ??
     ((analysisDetail.data?.manifest?.mission_compatibility as Record<string, unknown> | undefined) ?? null);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div
+      className={`flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] ${
+        presentationMode ? "presentation-mode" : ""
+      }`}
+    >
       {/* TOP COMMAND BAR */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Link href="/" className="flex items-center gap-2 hover:opacity-90">
             <div className="flex h-7 w-7 items-center justify-center rounded border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]">
               <Moon className="h-4 w-4" />
@@ -271,42 +859,44 @@ function WorkspaceInner() {
             <span className="font-display text-sm font-bold tracking-wide">LUNARIS V3.1</span>
           </Link>
 
-          <div className="h-4 w-px bg-[var(--border-subtle)]" />
+          <div className="hidden h-4 w-px bg-[var(--border-subtle)] sm:block" />
 
           {/* Discovery / Exploration Toggle */}
-          <div className="flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setGlobeMode("discovery")}
-              className={`rounded px-2 py-0.5 font-medium transition-colors ${
-                globeMode === "discovery"
-                  ? "bg-[var(--accent-primary)] text-[#051018]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Discovery
-            </button>
-            <button
-              type="button"
-              onClick={() => setGlobeMode("exploration")}
-              className={`rounded px-2 py-0.5 font-medium transition-colors ${
-                globeMode === "exploration"
-                  ? "bg-[var(--accent-secondary)] text-white"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Exploration
-            </button>
-          </div>
+          {!presentationMode && (
+            <div className="flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setGlobeMode("discovery")}
+                className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                  globeMode === "discovery"
+                    ? "bg-[var(--accent-primary)] text-[#051018]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Discovery
+              </button>
+              <button
+                type="button"
+                onClick={() => setGlobeMode("exploration")}
+                className={`rounded px-2 py-0.5 font-medium transition-colors ${
+                  globeMode === "exploration"
+                    ? "bg-[var(--accent-secondary)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Exploration
+              </button>
+            </div>
+          )}
 
-          {/* 3D Globe / 2D Regional View Switcher */}
+          {/* 3D Globe / 2D Regional / 3D DEM Terrain Switcher */}
           <div className="flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px]">
             <button
               type="button"
               disabled={!isGeoreferenced}
               title={
                 isGeoreferenced
-                  ? "CesiumJS Spherical Moon 3D View"
+                  ? "CesiumJS Spherical Moon 3D View (Key 1)"
                   : "3D Globe disabled for Tier B non-georeferenced imagery"
               }
               onClick={() => setRenderView("globe")}
@@ -321,6 +911,7 @@ function WorkspaceInner() {
             </button>
             <button
               type="button"
+              title="2D Pixel-Aligned Regional Inspection (Key 2)"
               onClick={() => setRenderView("regional2d")}
               className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ${
                 effectiveRenderView === "regional2d"
@@ -331,24 +922,87 @@ function WorkspaceInner() {
               <MapIcon className="h-3 w-3" />
               <span>2D Regional</span>
             </button>
+            <button
+              type="button"
+              disabled={!isGeoreferenced || !terrainMetaQuery.data?.available}
+              title={
+                terrainMetaQuery.data?.available
+                  ? "DEM-Derived 3D Apollo 17 Terrain Surface (Key 3)"
+                  : "DEM 3D Terrain requires registered planar DEM elevation grid"
+              }
+              onClick={() => setRenderView("terrain3d")}
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium disabled:opacity-40 ${
+                effectiveRenderView === "terrain3d"
+                  ? "bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]"
+                  : "text-[var(--text-secondary)]"
+              }`}
+            >
+              <Mountain className="h-3 w-3" />
+              <span>3D Terrain</span>
+            </button>
           </div>
 
-          <span className="hidden font-mono-tech text-[11px] text-[var(--text-secondary)] xl:inline">
+          <span className="hidden font-mono-tech text-[11px] text-[var(--text-secondary)] 2xl:inline">
             Dataset: <strong className="text-[var(--text-primary)]">{activeDatasetId}</strong> • Analysis:{" "}
             <strong className="text-[var(--text-primary)]">{activeAnalysisId ?? "none"}</strong>
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <ConnectionAndGateBar
             health={health.data}
             readiness={readiness.data}
             isError={health.isError}
+            isFetching={health.isFetching}
+            hasCachedData={Boolean(analysisDetail.data)}
             onRefresh={() => {
               void health.refetch();
               void readiness.refetch();
             }}
           />
+
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={() => setCommandPaletteOpen(true)}
+            aria-label="Open Command Palette"
+            title="Global Command Palette (Ctrl+K)"
+          >
+            <Command className="h-3 w-3 text-[var(--accent-primary)]" />
+            <span className="hidden sm:inline">Ctrl+K</span>
+          </Button>
+
+          <Button
+            size="xs"
+            variant={guidedDemo.active ? "primary" : "ghost"}
+            onClick={() => (guidedDemo.active ? exitGuidedDemo() : startGuidedDemo())}
+            aria-label="Toggle Guided Demonstration"
+            title="16-step Apollo 17 Scientific Walkthrough"
+          >
+            <Compass className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Tour</span>
+          </Button>
+
+          <Button
+            size="xs"
+            variant={presentationMode ? "primary" : "ghost"}
+            onClick={togglePresentationMode}
+            aria-label="Toggle Presentation Mode"
+            title="High-visibility demonstration layout"
+          >
+            <Presentation className="h-3.5 w-3.5" />
+            {presentationMode && <span className="text-[10px]">Presenting</span>}
+          </Button>
+
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => setShortcutsModalOpen(true)}
+            aria-label="Keyboard Shortcuts"
+            title="Keyboard shortcuts (?)"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </Button>
 
           <Button size="xs" variant="ghost" onClick={toggleTheme} aria-label="Toggle theme" title="Dark / Light theme">
             {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
@@ -358,7 +1012,7 @@ function WorkspaceInner() {
             variant="ghost"
             onClick={() => setSettingsOpen((o) => !o)}
             aria-label="Backend settings"
-            title="Connection & Token Settings"
+            title="Connection, Accessibility & Reset Settings"
           >
             <Settings className="h-3.5 w-3.5" />
           </Button>
@@ -374,7 +1028,7 @@ function WorkspaceInner() {
         {!leftPanelCollapsed && (
           <aside
             style={{ width: `${leftPanelWidth}px` }}
-            className="flex shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
+            className="flex max-w-[85vw] shrink-0 flex-col gap-3 overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
           >
             <div className="flex items-center justify-between">
               <span className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--accent-primary)]">
@@ -552,6 +1206,17 @@ function WorkspaceInner() {
           </aside>
         )}
 
+        {/* LEFT PANEL RESIZE HANDLE */}
+        {!leftPanelCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize left drawer"
+            onMouseDown={(e) => beginPanelResize("left", e.clientX, leftPanelWidth)}
+            className="hidden w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--accent-primary)]/50 md:block"
+          />
+        )}
+
         {/* CENTRAL DOMINANT VIEWPORT */}
         <main className="relative min-w-0 flex-1 overflow-hidden bg-[#06090f]">
           {leftPanelCollapsed && (
@@ -559,7 +1224,7 @@ function WorkspaceInner() {
               type="button"
               aria-label="Expand left panel"
               onClick={() => togglePanel("left")}
-              className="absolute left-2 top-14 z-20 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 p-1.5 text-[var(--text-primary)]"
+              className="absolute left-3 top-3 z-20 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 p-1.5 text-[var(--text-primary)]"
             >
               <PanelLeftOpen className="h-4 w-4" />
             </button>
@@ -593,6 +1258,31 @@ function WorkspaceInner() {
               onSelectCell={handleSelectCell}
               onCameraChange={setCameraReadout}
             />
+          ) : effectiveRenderView === "terrain3d" ? (
+            <LunarTerrain3DViewer
+              analysisId={activeAnalysisId}
+              terrainMeta={terrainMetaQuery.data}
+              terrainGrid={terrainGridQuery.data}
+              isLoading={terrainMetaQuery.isLoading || terrainGridQuery.isLoading}
+              error={
+                terrainGridQuery.error instanceof LunarisApiError
+                  ? terrainGridQuery.error.detail
+                  : terrainGridQuery.error?.message ?? null
+              }
+              layers={layers}
+              activeOverlayId={activeTerrainOverlayId}
+              onChangeOverlayId={setActiveTerrainOverlayId}
+              verticalExaggeration={verticalExaggeration}
+              onChangeExaggeration={setVerticalExaggeration}
+              boulders={boulders}
+              selectedBoulderId={selectedBoulderId}
+              hoveredBoulderId={hoveredBoulderId}
+              showPolygons={boulderFilters.showPolygons}
+              cameraCommand={cameraCommand}
+              activeInspectLayerId={activeInspectLayerId}
+              onSelectBoulder={(bid) => selectBoulder(bid)}
+              onSelectCell={handleSelectCell}
+            />
           ) : (
             <Regional2DCanvas
               analysisId={activeAnalysisId}
@@ -606,6 +1296,9 @@ function WorkspaceInner() {
               showCentroids={boulderFilters.showCentroids}
               activeInspectLayerId={activeInspectLayerId}
               cameraCommand={cameraCommand}
+              polygonDraft={polygonDraft}
+              onSetPolygonPoints={setPolygonPoints}
+              onSelectVertex={setSelectedVertexIndex}
               onSelectBoulder={(bid) => selectBoulder(bid)}
               onSelectCell={handleSelectCell}
               onCursorReadout={setCursor2D}
@@ -616,9 +1309,16 @@ function WorkspaceInner() {
           {health.isError && (
             <div className="absolute left-1/2 top-14 z-20 w-full max-w-md -translate-x-1/2 px-3">
               <ErrorBanner
-                title="Local Backend Unreachable"
-                detail={`Start the backend via scripts/start_offline_demo.ps1 (expected at ${DEFAULT_BACKEND_URL}).`}
-                onRetry={() => void health.refetch()}
+                title="Local Backend Unreachable (Preserving Cached UI State)"
+                detail={`Start the backend via scripts/start_lunaris.ps1 (expected at ${DEFAULT_BACKEND_URL}). Retrying cleanly without losing your selected analysis.`}
+                onRetry={() => {
+                  void health.refetch();
+                  void readiness.refetch();
+                  if (activeAnalysisId) {
+                    void statusQuery.refetch();
+                    void analysisDetail.refetch();
+                  }
+                }}
               />
             </div>
           )}
@@ -651,38 +1351,53 @@ function WorkspaceInner() {
           </div>
 
           {/* Coordinate & Mode HUD */}
-          <div className="pointer-events-none absolute bottom-3 right-3 z-10 rounded border border-[var(--border-subtle)] bg-[#080b12]/90 px-2.5 py-1.5 font-mono-tech text-[10px] text-[#edf2f7]">
-            {effectiveRenderView === "globe" ? (
-              <span>
-                Camera: {formatLunarLonLat(cameraReadout.lonDeg, cameraReadout.latDeg)} • Alt{" "}
-                {cameraReadout.altitudeM ? `${Math.round(cameraReadout.altitudeM).toLocaleString()} m` : "?"}
-              </span>
-            ) : cursor2D ? (
-              <span>
-                Pixel ({Math.round(cursor2D.pxX)}, {Math.round(cursor2D.pxY)}) •{" "}
-                {formatLunarLonLat(cursor2D.lonDeg, cursor2D.latDeg)}
-              </span>
-            ) : (
-              <span>Move cursor over imagery to inspect coordinates</span>
-            )}
-          </div>
+          {effectiveRenderView !== "terrain3d" && (
+            <div className="pointer-events-none absolute bottom-3 right-3 z-10 rounded border border-[var(--border-subtle)] bg-[#080b12]/90 px-2.5 py-1.5 font-mono-tech text-[10px] text-[#edf2f7]">
+              {effectiveRenderView === "globe" ? (
+                <span>
+                  Camera: {formatLunarLonLat(cameraReadout.lonDeg, cameraReadout.latDeg)} • Alt{" "}
+                  {cameraReadout.altitudeM ? `${Math.round(cameraReadout.altitudeM).toLocaleString()} m` : "?"}
+                </span>
+              ) : cursor2D ? (
+                <span>
+                  Pixel ({Math.round(cursor2D.pxX)}, {Math.round(cursor2D.pxY)}) •{" "}
+                  {formatLunarLonLat(cursor2D.lonDeg, cursor2D.latDeg)}
+                </span>
+              ) : (
+                <span>Move cursor over imagery to inspect coordinates</span>
+              )}
+            </div>
+          )}
         </main>
+
+        {/* RIGHT PANEL RESIZE HANDLE */}
+        {!rightPanelCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize right panel"
+            onMouseDown={(e) => beginPanelResize("right", e.clientX, rightPanelWidth)}
+            className="hidden w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-[var(--accent-primary)]/50 md:block"
+          />
+        )}
 
         {/* RIGHT SCIENTIFIC INTELLIGENCE PANEL */}
         {!rightPanelCollapsed && (
           <aside
             style={{ width: `${rightPanelWidth}px` }}
-            className="flex shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+            className="flex max-w-[88vw] shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)]"
           >
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2.5 py-2">
-              <div className="flex gap-1 text-[11px]">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-2 py-2">
+              <div className="flex flex-wrap gap-1 text-[11px]">
                 {(
                   [
                     ["intelligence", "Inspect"],
+                    ["evidence", "Intel"],
                     ["hazards", "Hazards"],
                     ["mission", "Mission"],
-                    ["provenance", "Provenance"],
-                  ] as const
+                    ["review", "Review"],
+                    ["jobs", "Exports"],
+                  ] as Array<[RightPanelTab, string]>
                 ).map(([tabKey, label]) => (
                   <button
                     key={tabKey}
@@ -713,47 +1428,30 @@ function WorkspaceInner() {
                 <>
                   <BoulderInspector detail={boulderDetailQuery.data} isLoading={boulderDetailQuery.isLoading} />
                   <CellInspectorPanel inspection={pointInspectMut.data} isPending={pointInspectMut.isPending} />
-
-                  {/* Quick Boulder Catalogue Picker */}
-                  {boulders.length > 0 && (
-                    <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-xs">
-                        <span className="font-display font-semibold uppercase tracking-wider">
-                          Mapped Candidates ({boulders.length})
-                        </span>
-                        <span className="font-mono-tech text-[10px] text-[var(--text-secondary)]">Click to inspect</span>
-                      </div>
-                      <div className="max-h-52 divide-y divide-[var(--border-subtle)]/40 overflow-y-auto text-[11px]">
-                        {boulders.slice(0, 60).map((f) => {
-                          const p = f.properties;
-                          const isSel = p.boulder_id === selectedBoulderId;
-                          return (
-                            <button
-                              key={p.boulder_id}
-                              type="button"
-                              onMouseEnter={() => setHoveredBoulder(p.boulder_id)}
-                              onMouseLeave={() => setHoveredBoulder(null)}
-                              onClick={() => selectBoulder(p.boulder_id)}
-                              className={`flex w-full items-center justify-between px-3 py-1.5 text-left transition-colors ${
-                                isSel
-                                  ? "bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]"
-                                  : "hover:bg-[var(--bg-elevated)]"
-                              }`}
-                            >
-                              <span className="font-mono-tech font-medium">{p.boulder_id}</span>
-                              <span className="font-mono-tech text-[var(--text-secondary)]">
-                                Feret {p.feret_max_m?.toFixed(2) ?? "?"} m • Conf{" "}
-                                {p.confidence_raw !== null && p.confidence_raw !== undefined
-                                  ? `${(p.confidence_raw * 100).toFixed(0)}%`
-                                  : "Manual"}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                  <BoulderCatalogueTable
+                    boulders={boulders}
+                    selectedBoulderId={selectedBoulderId}
+                    hoveredBoulderId={hoveredBoulderId}
+                    onSelectBoulder={(bid) => selectBoulder(bid)}
+                    onHoverBoulder={(bid) => setHoveredBoulder(bid)}
+                    onStartReview={(bid) => {
+                      selectBoulder(bid);
+                      setActiveRightTab("review");
+                    }}
+                  />
                 </>
+              )}
+
+              {activeRightTab === "evidence" && (
+                <EvidenceDashboardPanel
+                  analysis={analysisDetail.data}
+                  dataset={datasetMeta.data}
+                  modelDetail={modelDetail.data}
+                  modelsList={models.data ?? []}
+                  boulders={boulders}
+                  evidenceSummary={evidenceQuery.data}
+                  theme={theme}
+                />
               )}
 
               {activeRightTab === "hazards" && (
@@ -788,13 +1486,114 @@ function WorkspaceInner() {
                 />
               )}
 
-              {activeRightTab === "provenance" && (
-                <ProvenanceAndEvidenceCard
-                  analysis={analysisDetail.data}
-                  dataset={datasetMeta.data}
-                  model={modelDetail.data}
-                  boulderCount={bouldersSpatialQuery.data?.total_matched ?? boulders.length}
-                  evidenceSummary={evidenceQuery.data}
+              {activeRightTab === "review" && (
+                <HumanVerificationPanel
+                  analysisId={activeAnalysisId}
+                  activeRevisionId={statusQuery.data?.active_revision_id ?? "rev_0000_ai_baseline"}
+                  isDemonstration={Boolean(analysisDetail.data?.is_demonstration)}
+                  selectedBoulderId={selectedBoulderId}
+                  boulderFeatures={boulders}
+                  revisions={revisionsQuery.data ?? []}
+                  polygonDraft={polygonDraft}
+                  isSubmitting={submitReviewMut.isPending}
+                  isRestoring={restoreRevMut.isPending}
+                  submitError={
+                    submitReviewMut.error instanceof LunarisApiError
+                      ? submitReviewMut.error.detail
+                      : submitReviewMut.error?.message ??
+                        (restoreRevMut.error instanceof LunarisApiError
+                          ? restoreRevMut.error.detail
+                          : restoreRevMut.error?.message)
+                  }
+                  onStartPolygonDraft={startPolygonDraft}
+                  onUndoPolygon={undoPolygonEdit}
+                  onRedoPolygon={redoPolygonEdit}
+                  onCancelDraft={cancelPolygonDraft}
+                  extractSelectedPolygonPx={(feat) => {
+                    const ortho = layers.find((l) => l.layer_id === "orthomosaic");
+                    const res = resolveFeaturePixelGeometry(
+                      feat,
+                      ortho?.bounds_lonlat_deg,
+                      ortho?.width_px ?? 840,
+                      ortho?.height_px ?? 840
+                    );
+                    return res.polyPx ?? [];
+                  }}
+                  onSubmitReview={(params) => {
+                    const parentRev = statusQuery.data?.active_revision_id ?? "rev_0000_ai_baseline";
+                    submitReviewMut.mutate(
+                      {
+                        expected_parent_revision_id: parentRev,
+                        summary_reason: params.reason,
+                        is_demonstration_only: params.isDemoOnly,
+                        actions: [
+                          {
+                            action: params.action,
+                            target_boulder_id: params.targetBoulderId ?? null,
+                            polygon_px: params.action === "mark_unusable_area" ? null : params.polygonPx ?? null,
+                            unusable_polygon_px: params.action === "mark_unusable_area" ? params.polygonPx ?? null : null,
+                            reason: params.reason,
+                            notes: params.notes,
+                          },
+                        ],
+                      },
+                      {
+                        onSuccess: (res) => {
+                          setActiveJobId(res.job_id);
+                        },
+                      }
+                    );
+                  }}
+                  onRestoreRevision={(targetRevId, isDemoOnly) => {
+                    const parentRev = statusQuery.data?.active_revision_id ?? "rev_0000_ai_baseline";
+                    restoreRevMut.mutate(
+                      {
+                        revisionId: targetRevId,
+                        body: {
+                          expected_parent_revision_id: parentRev,
+                          reason: `Restore baseline/target revision ${targetRevId}`,
+                          is_demonstration_only: isDemoOnly,
+                        },
+                      },
+                      {
+                        onSuccess: (res) => {
+                          setActiveJobId(res.job_id);
+                        },
+                      }
+                    );
+                  }}
+                  onRefreshRevisions={() => {
+                    void statusQuery.refetch();
+                    void revisionsQuery.refetch();
+                  }}
+                />
+              )}
+
+              {activeRightTab === "jobs" && (
+                <JobsAndExportsPanel
+                  analysisId={activeAnalysisId}
+                  activeJobId={activeJobId}
+                  jobStatus={jobStatusQuery.data}
+                  jobEvents={jobEventsQuery.data ?? []}
+                  exportsData={exportsQuery.data}
+                  isCreatingExport={createExportMut.isPending}
+                  exportError={
+                    createExportMut.error instanceof LunarisApiError
+                      ? createExportMut.error.detail
+                      : createExportMut.error?.message
+                  }
+                  onCancelJob={(jid) => cancelJobMut.mutate(jid)}
+                  onTriggerExport={() =>
+                    createExportMut.mutate(
+                      { create_zip: true, include_visualizations: true },
+                      {
+                        onSuccess: (res) => {
+                          setActiveJobId(res.job_id);
+                        },
+                      }
+                    )
+                  }
+                  onRefreshExports={() => void exportsQuery.refetch()}
                 />
               )}
             </div>
@@ -872,12 +1671,12 @@ function WorkspaceInner() {
           className="fixed right-4 top-12 z-50 w-80 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs shadow-xl"
         >
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
-            <span className="font-display font-semibold">Connection &amp; Auth Settings</span>
+            <span className="font-display font-semibold">Workspace &amp; Auth Settings</span>
             <button type="button" onClick={() => setSettingsOpen(false)} className="text-[var(--text-secondary)]">
               Close
             </button>
           </div>
-          <div className="mt-2.5 space-y-2">
+          <div className="mt-2.5 space-y-2.5">
             <div className="font-mono-tech text-[10px] text-[var(--text-secondary)]">
               Backend URL: {DEFAULT_BACKEND_URL}
             </div>
@@ -894,9 +1693,71 @@ function WorkspaceInner() {
                 className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 font-mono-tech text-xs"
               />
             </label>
+            <label className="flex flex-col gap-1 text-[11px]">
+              <span className="text-[var(--text-secondary)]">Motion Preference</span>
+              <select
+                aria-label="Motion preference"
+                value={reducedMotionPref}
+                onChange={(e) => setReducedMotionPref(e.target.value as ReducedMotionPref)}
+                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+              >
+                <option value="system">Follow System Setting</option>
+                <option value="reduce">Always Reduced Motion</option>
+                <option value="normal">Standard Restrained Motion</option>
+              </select>
+            </label>
+            <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2">
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={() => {
+                  resetWorkspacePreferences();
+                  setSettingsOpen(false);
+                }}
+              >
+                <RotateCcw className="h-3 w-3" />
+                Reset Workspace UI
+              </Button>
+              {presentationMode && (
+                <Button size="xs" variant="primary" onClick={() => setPresentationMode(false)}>
+                  Exit Present
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       )}
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        commands={paletteCommands}
+        reducedMotion={effectiveReducedMotion}
+        onClose={() => setCommandPaletteOpen(false)}
+      />
+
+      <KeyboardShortcutsModal
+        open={shortcutsModalOpen}
+        onClose={() => setShortcutsModalOpen(false)}
+      />
+
+      <GuidedDemoOverlay
+        active={guidedDemo.active}
+        paused={guidedDemo.paused}
+        stepIndex={guidedDemo.stepIndex}
+        steps={guidedSteps}
+        onPrev={() => {
+          const next = Math.max(0, guidedDemo.stepIndex - 1);
+          setGuidedDemoStep(next);
+          guidedSteps[next]?.onEnter();
+        }}
+        onNext={() => {
+          const next = Math.min(guidedSteps.length - 1, guidedDemo.stepIndex + 1);
+          setGuidedDemoStep(next);
+          guidedSteps[next]?.onEnter();
+        }}
+        onTogglePause={toggleGuidedDemoPause}
+        onExit={exitGuidedDemo}
+      />
     </div>
   );
 }

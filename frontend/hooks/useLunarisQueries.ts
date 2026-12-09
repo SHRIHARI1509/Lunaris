@@ -8,6 +8,8 @@ import type {
   HazardConfigurationInput,
   HazardRecalculateResponse,
   MissionRequirementsInput,
+  ReviewSubmissionRequest,
+  RevisionRestoreRequest,
 } from "@/types/lunaris";
 
 export function useHealthQuery() {
@@ -246,6 +248,105 @@ export function usePointInspectMutation(analysisId: string | null) {
         px_x: params.px_x,
         px_y: params.px_y,
       });
+    },
+  });
+}
+
+export function useJobStatusQuery(jobId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["job-status", jobId],
+    queryFn: ({ signal }) => lunarisApi.getJobStatus(jobId!, { signal }),
+    enabled: Boolean(jobId) && enabled,
+    refetchInterval: (q) => {
+      const s = q.state.data?.status;
+      if (s === "COMPLETED" || s === "SUCCEEDED" || s === "FAILED" || s === "CANCELLED") return false;
+      return 650;
+    },
+  });
+}
+
+export function useJobEventsQuery(jobId: string | null, enabled = true, isTerminal = false) {
+  return useQuery({
+    queryKey: ["job-events", jobId],
+    queryFn: ({ signal }) => lunarisApi.getJobEvents(jobId!, 0, { signal }),
+    enabled: Boolean(jobId) && enabled,
+    refetchInterval: isTerminal ? false : 900,
+  });
+}
+
+export function useCancelJobMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => lunarisApi.cancelJob(jobId),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["job-status", res.job_id] });
+      void qc.invalidateQueries({ queryKey: ["analysis-status", res.analysis_id] });
+    },
+  });
+}
+
+export function useRevisionsQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["revisions", analysisId],
+    queryFn: ({ signal }) => lunarisApi.listRevisions(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useSubmitReviewMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ReviewSubmissionRequest) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.submitReview(analysisId, body);
+    },
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["revisions", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["analysis-status", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["analysis-detail", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["boulders-spatial", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["layers", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["hazard-summary", res.analysis_id] });
+    },
+  });
+}
+
+export function useRestoreRevisionMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: { revisionId: string; body: RevisionRestoreRequest }) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.restoreRevision(analysisId, params.revisionId, params.body);
+    },
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["revisions", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["analysis-status", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["analysis-detail", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["boulders-spatial", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["layers", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["hazard-summary", res.analysis_id] });
+    },
+  });
+}
+
+export function useExportsQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["exports", analysisId],
+    queryFn: ({ signal }) => lunarisApi.listExports(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useCreateExportMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (opts?: { create_zip?: boolean; include_visualizations?: boolean }) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.createExport(analysisId, opts);
+    },
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["exports", res.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["job-status", res.job_id] });
     },
   });
 }

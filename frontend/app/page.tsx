@@ -115,6 +115,17 @@ export default function LunarisEntryPage() {
                 Open Apollo 17 Demonstration
                 <ArrowRight className="h-4 w-4" />
               </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => {
+                  setActiveDatasetId("apollo17");
+                  if (demoAnalysis) setActiveAnalysisId(demoAnalysis.analysis_id);
+                  router.push("/workspace?demo=apollo17&tour=1");
+                }}
+              >
+                Guided Tour (16 Steps)
+              </Button>
               <Link href="/workspace?action=new-analysis">
                 <Button variant="secondary" size="md">
                   <Sparkles className="h-4 w-4 text-[var(--accent-secondary)]" />
@@ -153,7 +164,7 @@ export default function LunarisEntryPage() {
               </p>
             </PanelCard>
             <PanelCard className="p-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-[#f2d27f]">
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--status-amber-text)]">
                 <Database className="h-4 w-4" />
                 <span>Local Backend State</span>
               </div>

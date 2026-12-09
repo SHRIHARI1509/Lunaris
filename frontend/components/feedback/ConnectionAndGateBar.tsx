@@ -8,23 +8,36 @@ export function ConnectionAndGateBar({
   health,
   readiness,
   isError,
+  isFetching,
+  hasCachedData = false,
   onRefresh,
 }: {
   health?: HealthResponse;
   readiness?: ReadinessResponse;
   isError?: boolean;
+  isFetching?: boolean;
+  hasCachedData?: boolean;
   onRefresh?: () => void;
 }) {
   const connected = Boolean(health?.status === "ok") && !isError;
   const g1Passed = Boolean(readiness?.g1_detector_passed ?? health?.g1_detector_passed);
   const g2Passed = Boolean(readiness?.g2_scientific_release_passed ?? health?.g2_scientific_release_passed);
+  const statusText = connected
+    ? readiness?.ready
+      ? "API READY"
+      : "API ONLINE"
+    : isFetching
+      ? "RECONNECTING..."
+      : hasCachedData
+        ? "OFFLINE (CACHED VIEW)"
+        : "BACKEND OFFLINE";
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+    <div className="flex flex-wrap items-center gap-2 text-[11px]" role="status" aria-live="polite">
       <button
         type="button"
         onClick={onRefresh}
-        title="Verify FastAPI /ready health status"
+        title="Verify FastAPI /ready health status & retry connection"
         className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono-tech transition-colors ${
           connected
             ? "border-[#2a9d8f]/50 bg-[#2a9d8f]/15 text-[var(--status-green-text)]"
@@ -32,7 +45,7 @@ export function ConnectionAndGateBar({
         }`}
       >
         {connected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-        <span>{connected ? (readiness?.ready ? "API READY" : "API ONLINE") : "BACKEND OFFLINE"}</span>
+        <span>{statusText}</span>
       </button>
 
       <span

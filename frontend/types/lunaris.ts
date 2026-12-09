@@ -357,14 +357,22 @@ export interface TerrainMetadataResponse {
 export interface TerrainGridResponse {
   analysis_id: string;
   available: boolean;
+  source_product?: string;
   stride: number;
   rows: number;
   cols: number;
+  native_dem_resolution_m?: number | null;
+  native_dem_dimensions_px?: [number, number];
   bounds_projected_m?: [number, number, number, number];
   bounds_lonlat_deg?: [number, number, number, number] | null;
-  elevation_m: Array<Array<number | null>>;
+  elevation_bounds_m?: [number | null, number | null];
+  max_slope_deg?: number | null;
+  valid_terrain_fraction?: number;
+  elevation_grid_m: Array<Array<number | null>>;
+  elevation_m?: Array<Array<number | null>>;
   lunar_reference_radius_m?: number;
   resolves_individual_boulders?: boolean;
+  limitations?: string[];
 }
 
 export interface BoulderCatalogueRecord {
@@ -500,4 +508,131 @@ export interface JobEventItem {
   progress_fraction: number;
   message: string;
   timestamp_utc: string;
+}
+
+export interface JobCancelResponse {
+  job_id: string;
+  analysis_id: string;
+  status: string;
+  cancel_requested: boolean;
+  message: string;
+}
+
+export interface ModelCapabilitiesResponse {
+  model_id: string;
+  checkpoint_available: boolean;
+  checkpoint_sha256: string | null;
+  g1_status: string;
+  profiles: Record<string, unknown>;
+  limitations: string[];
+}
+
+export type ReviewActionLiteral =
+  | "accept_detection"
+  | "reject_false_positive"
+  | "add_missed_boulder"
+  | "edit_polygon"
+  | "mark_uncertain"
+  | "mark_unusable_area"
+  | "add_note";
+
+export interface ReviewActionSchema {
+  action: ReviewActionLiteral;
+  target_boulder_id?: string | null;
+  polygon_px?: Array<[number, number]> | null;
+  unusable_polygon_px?: Array<[number, number]> | null;
+  reason: string;
+  notes?: string;
+}
+
+export interface ReviewSubmissionRequest {
+  expected_parent_revision_id: string;
+  summary_reason?: string;
+  actions: ReviewActionSchema[];
+  is_demonstration_only?: boolean;
+  client_reviewer_label?: string | null;
+}
+
+export interface RevisionRestoreRequest {
+  expected_parent_revision_id: string;
+  reason?: string;
+  is_demonstration_only?: boolean;
+}
+
+export interface ReviewRevisionAcceptedResponse {
+  analysis_id: string;
+  job_id: string;
+  previous_revision_id: string;
+  target_status: string;
+  actor_identity: Record<string, unknown>;
+}
+
+export interface RevisionSummaryResponse {
+  revision_id: string;
+  parent_revision_id: string | null;
+  revision_number: number;
+  created_utc: string;
+  reviewer_id: string;
+  summary_reason: string;
+  active_boulder_count: number;
+  accepted_count: number;
+  rejected_count: number;
+  uncertain_count: number;
+  human_added_count: number;
+  edited_count: number;
+  unusable_area_count: number;
+  note_count: number;
+  catalogue_digest: string;
+  baseline_ai_digest: string;
+  is_demonstration_only: boolean;
+  human_verified_not_ground_truth: boolean;
+  actions: Array<Record<string, unknown>>;
+}
+
+export interface ArtifactMetadataResponse {
+  artifact_id: string;
+  analysis_id: string;
+  revision_id: string;
+  hazard_version: number;
+  kind: string;
+  relative_name: string;
+  media_type: string;
+  size_bytes: number;
+  sha256: string;
+  download_url: string;
+  created_utc: string;
+}
+
+export interface ExportCreateRequest {
+  create_zip?: boolean;
+  include_visualizations?: boolean;
+}
+
+export interface ExportListResponse {
+  analysis_id: string;
+  zip_available: boolean;
+  latest_zip: ArtifactMetadataResponse | null;
+  export_artifact_count: number;
+  artifacts: ArtifactMetadataResponse[];
+}
+
+export interface ExportJobAcceptedResponse {
+  analysis_id: string;
+  job_id: string;
+  status: string;
+}
+
+export interface EvidenceDashboardResponse {
+  analysis_id: string | null;
+  execution_mode: string | null;
+  source_evidence?: Record<string, unknown>;
+  ai_evidence?: Record<string, unknown>;
+  physical_evidence?: Record<string, unknown>;
+  hazard_evidence?: Record<string, unknown>;
+  advanced_scientific_evidence?: Record<string, unknown>;
+  mission_evidence?: Record<string, unknown>;
+  gate_statuses?: Record<string, unknown>;
+  combined_accuracy_or_safety_pct?: null;
+  scientific_disclaimer?: string;
+  [key: string]: unknown;
 }

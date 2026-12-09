@@ -234,7 +234,7 @@ export function HazardControlsPanel({
                       contentStyle={{ backgroundColor: "#101620", borderColor: "#263344", fontSize: 11 }}
                       formatter={(val: unknown) => [`${Number(val).toFixed(1)}%`, "Observed Area"]}
                     />
-                    <Bar dataKey="pct" radius={[0, 3, 3, 0]}>
+                    <Bar dataKey="pct" radius={[0, 3, 3, 0]} isAnimationActive={false}>
                       {chartData.map((d) => (
                         <Cell key={d.name} fill={d.color} />
                       ))}

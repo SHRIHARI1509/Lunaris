@@ -137,3 +137,20 @@ h4,
     scroll-behavior: auto !important;
   }
 }
+
+html[data-reduced-motion="reduce"] *,
+html[data-reduced-motion="reduce"] *::before,
+html[data-reduced-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+.presentation-mode .presentation-legend {
+  font-size: 13px;
+}
+
+.presentation-mode .presentation-hud {
+  font-size: 12px;
+}

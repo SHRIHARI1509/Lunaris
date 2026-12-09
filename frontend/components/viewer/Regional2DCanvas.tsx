@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lunarisApi } from "@/lib/api/client";
 import { pixelToProjectedCorner, projectedEquirectangularToLonLat } from "@/lib/lunar/coordinates";
-import type { SelectedCellTarget } from "@/stores/workspaceStore";
+import type { PolygonDraftState, SelectedCellTarget } from "@/stores/workspaceStore";
 import type { SpatialBoulderFeature, VisualizationLayerDescriptor } from "@/types/lunaris";
 
 export interface Regional2DCanvasProps {
@@ -18,6 +18,9 @@ export interface Regional2DCanvasProps {
   showCentroids: boolean;
   activeInspectLayerId: string;
   cameraCommand: { kind: string; seq: number } | null;
+  polygonDraft?: PolygonDraftState;
+  onSetPolygonPoints?: (points: Array<[number, number]>, recordHistory?: boolean) => void;
+  onSelectVertex?: (idx: number | null) => void;
   onSelectBoulder: (boulderId: string | null) => void;
   onSelectCell: (cell: SelectedCellTarget) => void;
   onCursorReadout?: (info: { pxX: number; pxY: number; lonDeg: number | null; latDeg: number | null }) => void;
@@ -53,7 +56,7 @@ function pointInPolygon(px: number, py: number, ring: Array<[number, number]>): 
   return inside;
 }
 
-function resolveFeaturePixelGeometry(
+export function resolveFeaturePixelGeometry(
   feat: SpatialBoulderFeature,
   boundsLonLat: [number, number, number, number] | null | undefined,
   widthPx: number,
@@ -110,6 +113,9 @@ export default function Regional2DCanvas({
   showCentroids,
   activeInspectLayerId,
   cameraCommand,
+  polygonDraft,
+  onSetPolygonPoints,
+  onSelectVertex,
   onSelectBoulder,
   onSelectCell,
   onCursorReadout,
@@ -125,8 +131,17 @@ export default function Regional2DCanvas({
     offsetY: 20,
     scale: 0.65,
   });
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number; moved: boolean }>({
+  const dragRef = useRef<{
+    active: boolean;
+    vertexIdx: number | null;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  }>({
     active: false,
+    vertexIdx: null,
     startX: 0,
     startY: 0,
     origX: 0,
@@ -334,6 +349,33 @@ export default function Regional2DCanvas({
       }
     }
 
+    // Interactive Polygon Draft overlay for human verification
+    if (polygonDraft && polygonDraft.mode !== "idle" && polygonDraft.pointsPx.length > 0) {
+      const pts = polygonDraft.pointsPx;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i][0], pts[i][1]);
+      }
+      if (pts.length >= 3) ctx.closePath();
+      ctx.fillStyle = "rgba(66, 217, 245, 0.22)";
+      if (pts.length >= 3) ctx.fill();
+      ctx.strokeStyle = "#42D9F5";
+      ctx.lineWidth = 2.0 / view.scale;
+      ctx.stroke();
+
+      for (let i = 0; i < pts.length; i++) {
+        const isSelV = polygonDraft.selectedVertexIndex === i;
+        ctx.beginPath();
+        ctx.arc(pts[i][0], pts[i][1], (isSelV ? 5.5 : 3.8) / view.scale, 0, Math.PI * 2);
+        ctx.fillStyle = isSelV ? "#FFFFFF" : "#9275FF";
+        ctx.fill();
+        ctx.strokeStyle = "#42D9F5";
+        ctx.lineWidth = 1.2 / view.scale;
+        ctx.stroke();
+      }
+    }
+
     ctx.restore();
   }, [
     analysisId,
@@ -350,6 +392,7 @@ export default function Regional2DCanvas({
     heightPx,
     cacheTick,
     orthoLayer?.bounds_lonlat_deg,
+    polygonDraft,
   ]);
 
   // Handle Resize cleanly
@@ -394,8 +437,27 @@ export default function Regional2DCanvas({
         data-testid="regional-2d-canvas"
         className="h-full w-full cursor-crosshair"
         onMouseDown={(e) => {
+          const pt = toImagePx(e.clientX, e.clientY);
+          let hitVertexIdx: number | null = null;
+          if (polygonDraft && polygonDraft.mode !== "idle" && pt) {
+            const hitRadiusImg = 10 / Math.max(0.2, view.scale);
+            for (let i = 0; i < polygonDraft.pointsPx.length; i++) {
+              const vx = polygonDraft.pointsPx[i][0];
+              const vy = polygonDraft.pointsPx[i][1];
+              if (Math.hypot(vx - pt[0], vy - pt[1]) <= hitRadiusImg) {
+                hitVertexIdx = i;
+                break;
+              }
+            }
+          }
+          if (hitVertexIdx !== null && polygonDraft) {
+            onSelectVertex?.(hitVertexIdx);
+            // Push pre-drag snapshot once so Ctrl+Z undoes whole drag cleanly
+            onSetPolygonPoints?.([...polygonDraft.pointsPx], true);
+          }
           dragRef.current = {
             active: true,
+            vertexIdx: hitVertexIdx,
             startX: e.clientX,
             startY: e.clientY,
             origX: view.offsetX,
@@ -407,7 +469,24 @@ export default function Regional2DCanvas({
           if (dragRef.current.active) {
             const dx = e.clientX - dragRef.current.startX;
             const dy = e.clientY - dragRef.current.startY;
-            if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
+            if (Math.hypot(dx, dy) > 3) dragRef.current.moved = true;
+            if (
+              dragRef.current.vertexIdx !== null &&
+              polygonDraft &&
+              polygonDraft.mode !== "idle" &&
+              onSetPolygonPoints
+            ) {
+              const pt = toImagePx(e.clientX, e.clientY);
+              if (pt) {
+                const updated = [...polygonDraft.pointsPx];
+                updated[dragRef.current.vertexIdx] = [
+                  Math.round(pt[0] * 10) / 10,
+                  Math.round(pt[1] * 10) / 10,
+                ];
+                onSetPolygonPoints(updated, false);
+              }
+              return;
+            }
             setView((v) => ({ ...v, offsetX: dragRef.current.origX + dx, offsetY: dragRef.current.origY + dy }));
             return;
           }
@@ -419,11 +498,24 @@ export default function Regional2DCanvas({
         }}
         onMouseUp={(e) => {
           const wasMoved = dragRef.current.moved;
+          const draggedVertex = dragRef.current.vertexIdx !== null;
           dragRef.current.active = false;
-          if (wasMoved) return;
+          dragRef.current.vertexIdx = null;
+          if (wasMoved || draggedVertex) return;
           const pt = toImagePx(e.clientX, e.clientY);
           if (!pt) return;
           const [pxX, pxY] = pt;
+
+          // If drawing a new polygon vertex draft, append vertex directly
+          if (polygonDraft && polygonDraft.mode === "draw_new" && onSetPolygonPoints) {
+            if (polygonDraft.pointsPx.length < 512) {
+              onSetPolygonPoints(
+                [...polygonDraft.pointsPx, [Math.round(pxX * 10) / 10, Math.round(pxY * 10) / 10]],
+                true
+              );
+            }
+            return;
+          }
 
           // Hit-test boulder polygons first cleanly
           for (const feat of boulders) {

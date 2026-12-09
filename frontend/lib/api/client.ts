@@ -4,22 +4,34 @@ import type {
   AnalysisDetailResponse,
   AnalysisStatusResponse,
   AnalysisSummaryItem,
+  ArtifactMetadataResponse,
   BoulderDetailResponse,
   BoulderSpatialResponse,
   DatasetMetadataResponse,
   DatasetSummaryResponse,
   DatasetUploadResponse,
+  EvidenceDashboardResponse,
+  ExportCreateRequest,
+  ExportJobAcceptedResponse,
+  ExportListResponse,
   HazardConfigurationInput,
   HazardRecalculateResponse,
   HazardSummaryResponse,
   HealthResponse,
+  JobCancelResponse,
+  JobEventItem,
   JobStatusResponse,
   MissionAssessResponse,
   MissionRequirementsInput,
+  ModelCapabilitiesResponse,
   ModelDetailResponse,
   ModelSummaryResponse,
   PointInspectionResponse,
   ReadinessResponse,
+  ReviewRevisionAcceptedResponse,
+  ReviewSubmissionRequest,
+  RevisionRestoreRequest,
+  RevisionSummaryResponse,
   RootInfoResponse,
   TerrainGridResponse,
   TerrainMetadataResponse,
@@ -175,6 +187,14 @@ export class LunarisApiClient {
     );
   }
 
+  getModelCapabilities(modelId: string, opts?: ApiRequestOptions): Promise<ModelCapabilitiesResponse> {
+    return this.requestJson<ModelCapabilitiesResponse>(
+      `/v1/models/${encodeURIComponent(modelId)}/capabilities`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
   listDatasets(opts?: ApiRequestOptions): Promise<DatasetSummaryResponse[]> {
     return this.requestJson<DatasetSummaryResponse[]>("/v1/datasets", { method: "GET", isIdempotent: true }, opts);
   }
@@ -239,6 +259,26 @@ export class LunarisApiClient {
     );
   }
 
+  getJobEvents(jobId: string, afterSeq = 0, opts?: ApiRequestOptions): Promise<JobEventItem[]> {
+    return this.requestJson<JobEventItem[]>(
+      `/v1/jobs/${encodeURIComponent(jobId)}/events?after_seq=${afterSeq}&stream=false`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  buildJobEventsSseUrl(jobId: string, afterSeq = 0): string {
+    return `${this.baseUrl}/v1/jobs/${encodeURIComponent(jobId)}/events?after_seq=${afterSeq}&stream=true`;
+  }
+
+  cancelJob(jobId: string, opts?: ApiRequestOptions): Promise<JobCancelResponse> {
+    return this.requestJson<JobCancelResponse>(
+      `/v1/jobs/${encodeURIComponent(jobId)}/cancel`,
+      { method: "POST" },
+      opts
+    );
+  }
+
   getLayers(analysisId: string, opts?: ApiRequestOptions): Promise<VisualizationLayerRegistryResponse> {
     return this.requestJson<VisualizationLayerRegistryResponse>(
       `/v1/analyses/${encodeURIComponent(analysisId)}/layers`,
@@ -287,12 +327,94 @@ export class LunarisApiClient {
     );
   }
 
-  getEvidenceSummary(analysisId: string, opts?: ApiRequestOptions): Promise<Record<string, unknown>> {
-    return this.requestJson<Record<string, unknown>>(
+  getEvidenceSummary(analysisId: string, opts?: ApiRequestOptions): Promise<EvidenceDashboardResponse> {
+    return this.requestJson<EvidenceDashboardResponse>(
       `/v1/analyses/${encodeURIComponent(analysisId)}/evidence`,
       { method: "GET", isIdempotent: true },
       opts
     );
+  }
+
+  listRevisions(analysisId: string, opts?: ApiRequestOptions): Promise<RevisionSummaryResponse[]> {
+    return this.requestJson<RevisionSummaryResponse[]>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/revisions`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  submitReview(
+    analysisId: string,
+    body: ReviewSubmissionRequest,
+    opts?: ApiRequestOptions
+  ): Promise<ReviewRevisionAcceptedResponse> {
+    return this.requestJson<ReviewRevisionAcceptedResponse>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/reviews`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      opts
+    );
+  }
+
+  restoreRevision(
+    analysisId: string,
+    revisionId: string,
+    body: RevisionRestoreRequest,
+    opts?: ApiRequestOptions
+  ): Promise<ReviewRevisionAcceptedResponse> {
+    return this.requestJson<ReviewRevisionAcceptedResponse>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/revisions/${encodeURIComponent(revisionId)}/restore`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      opts
+    );
+  }
+
+  listExports(analysisId: string, opts?: ApiRequestOptions): Promise<ExportListResponse> {
+    return this.requestJson<ExportListResponse>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/exports`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  listArtifacts(analysisId: string, kind?: string, opts?: ApiRequestOptions): Promise<ArtifactMetadataResponse[]> {
+    const q = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+    return this.requestJson<ArtifactMetadataResponse[]>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/artifacts${q}`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  createExport(
+    analysisId: string,
+    body: ExportCreateRequest = { create_zip: true, include_visualizations: true },
+    opts?: ApiRequestOptions
+  ): Promise<ExportJobAcceptedResponse> {
+    return this.requestJson<ExportJobAcceptedResponse>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/exports`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      opts
+    );
+  }
+
+  buildExportZipDownloadUrl(analysisId: string): string {
+    return `${this.baseUrl}/v1/analyses/${encodeURIComponent(analysisId)}/exports?download_zip=true`;
+  }
+
+  buildArtifactDownloadUrl(artifactId: string): string {
+    return `${this.baseUrl}/v1/artifacts/${encodeURIComponent(artifactId)}/download`;
   }
 
   getBoulderSpatial(

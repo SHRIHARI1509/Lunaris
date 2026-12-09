@@ -3,8 +3,10 @@ import { persist } from "zustand/middleware";
 import type { HazardConfigurationInput, MissionRequirementsInput } from "@/types/lunaris";
 
 export type GlobeMode = "discovery" | "exploration";
-export type ViewportRenderMode = "globe" | "regional2d";
+export type ViewportRenderMode = "globe" | "regional2d" | "terrain3d";
 export type AppTheme = "dark" | "light";
+export type RightPanelTab = "intelligence" | "evidence" | "hazards" | "mission" | "review" | "jobs";
+export type ReducedMotionPref = "system" | "reduce" | "normal";
 export type CameraCommandKind =
   | "fly_apollo17"
   | "global_context"
@@ -30,12 +32,20 @@ export interface CameraReadoutState {
   altitudeM: number | null;
 }
 
-export interface BoulderDisplayFilters {
-  minConfidence: number | null;
-  minDiameterM: number | null;
-  geometryMode: "simplified" | "full" | "centroid";
-  showPolygons: boolean;
-  showCentroids: boolean;
+export interface PolygonDraftState {
+  mode: "idle" | "draw_new" | "edit_selected";
+  actionKind: "add_missed_boulder" | "edit_polygon" | "mark_unusable_area";
+  targetBoulderId: string | null;
+  pointsPx: Array<[number, number]>;
+  undoStack: Array<Array<[number, number]>>;
+  redoStack: Array<Array<[number, number]>>;
+  selectedVertexIndex: number | null;
+}
+
+export interface GuidedDemoState {
+  active: boolean;
+  paused: boolean;
+  stepIndex: number;
 }
 
 export const DEFAULT_HAZARD_CONFIG: HazardConfigurationInput = {
@@ -72,10 +82,19 @@ export const DEFAULT_MISSION_REQUIREMENTS: MissionRequirementsInput = {
   is_illustrative_profile: true,
 };
 
+export interface BoulderDisplayFilters {
+  minConfidence: number | null;
+  minDiameterM: number | null;
+  geometryMode: "simplified" | "full" | "centroid";
+  showPolygons: boolean;
+  showCentroids: boolean;
+}
+
 export interface WorkspaceState {
   // Active resource selections (authoritative payloads live in TanStack Query!)
   activeDatasetId: string;
   activeAnalysisId: string | null;
+  activeJobId: string | null;
   selectedModelId: string;
   selectedInferenceProfile: "quick_scan" | "regional_scan" | "precision_scan";
   selectedExecutionMode: "essential" | "scientific" | "research";
@@ -84,6 +103,7 @@ export interface WorkspaceState {
   globeMode: GlobeMode;
   renderView: ViewportRenderMode;
   verticalExaggeration: number;
+  activeTerrainOverlayId: string;
   cameraCommand: { kind: CameraCommandKind; seq: number } | null;
   cameraReadout: CameraReadoutState;
 
@@ -101,19 +121,26 @@ export interface WorkspaceState {
   boulderFilters: BoulderDisplayFilters;
   hazardDraft: HazardConfigurationInput;
   missionDraft: MissionRequirementsInput;
+  polygonDraft: PolygonDraftState;
 
-  // Panel layout & theme
+  // Panel layout, theme & immersion
   theme: AppTheme;
+  reducedMotionPref: ReducedMotionPref;
+  presentationMode: boolean;
+  commandPaletteOpen: boolean;
+  shortcutsModalOpen: boolean;
+  guidedDemo: GuidedDemoState;
   leftPanelCollapsed: boolean;
   rightPanelCollapsed: boolean;
   bottomPanelCollapsed: boolean;
   leftPanelWidth: number;
   rightPanelWidth: number;
-  activeRightTab: "intelligence" | "hazards" | "mission" | "provenance";
+  activeRightTab: RightPanelTab;
 
   // Actions
   setActiveDatasetId: (datasetId: string) => void;
   setActiveAnalysisId: (analysisId: string | null) => void;
+  setActiveJobId: (jobId: string | null) => void;
   setModelAndProfile: (
     modelId: string,
     profile: "quick_scan" | "regional_scan" | "precision_scan",
@@ -122,6 +149,7 @@ export interface WorkspaceState {
   setGlobeMode: (mode: GlobeMode) => void;
   setRenderView: (view: ViewportRenderMode) => void;
   setVerticalExaggeration: (exag: number) => void;
+  setActiveTerrainOverlayId: (layerId: string) => void;
   dispatchCameraCommand: (kind: CameraCommandKind) => void;
   setCameraReadout: (readout: CameraReadoutState) => void;
   selectBoulder: (boulderId: string | null) => void;
@@ -134,25 +162,58 @@ export interface WorkspaceState {
   updateHazardDraft: (patch: Partial<HazardConfigurationInput>) => void;
   resetHazardDraft: () => void;
   updateMissionDraft: (patch: Partial<MissionRequirementsInput>) => void;
+  startPolygonDraft: (params: {
+    mode: "draw_new" | "edit_selected";
+    actionKind: "add_missed_boulder" | "edit_polygon" | "mark_unusable_area";
+    targetBoulderId?: string | null;
+    initialPoints?: Array<[number, number]>;
+  }) => void;
+  setPolygonPoints: (points: Array<[number, number]>, recordHistory?: boolean) => void;
+  undoPolygonEdit: () => void;
+  redoPolygonEdit: () => void;
+  setSelectedVertexIndex: (idx: number | null) => void;
+  cancelPolygonDraft: () => void;
   setTheme: (theme: AppTheme) => void;
   toggleTheme: () => void;
+  setReducedMotionPref: (pref: ReducedMotionPref) => void;
+  setPresentationMode: (enabled: boolean) => void;
+  togglePresentationMode: () => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+  setShortcutsModalOpen: (open: boolean) => void;
+  startGuidedDemo: () => void;
+  setGuidedDemoStep: (stepIndex: number) => void;
+  toggleGuidedDemoPause: () => void;
+  exitGuidedDemo: () => void;
   togglePanel: (panel: "left" | "right" | "bottom") => void;
   setPanelWidth: (panel: "left" | "right", width: number) => void;
-  setActiveRightTab: (tab: "intelligence" | "hazards" | "mission" | "provenance") => void;
+  setActiveRightTab: (tab: RightPanelTab) => void;
+  resetWorkspacePreferences: () => void;
 }
+
+const INITIAL_POLYGON_DRAFT: PolygonDraftState = {
+  mode: "idle",
+  actionKind: "add_missed_boulder",
+  targetBoulderId: null,
+  pointsPx: [],
+  undoStack: [],
+  redoStack: [],
+  selectedVertexIndex: null,
+};
 
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
     (set) => ({
       activeDatasetId: "apollo17",
       activeAnalysisId: null,
+      activeJobId: null,
       selectedModelId: "lunaris-v3-exp-c-yolo26s-seg",
       selectedInferenceProfile: "regional_scan",
       selectedExecutionMode: "scientific",
 
       globeMode: "discovery",
       renderView: "globe",
-      verticalExaggeration: 1.0,
+      verticalExaggeration: 2.0,
+      activeTerrainOverlayId: "orthomosaic",
       cameraCommand: null,
       cameraReadout: { lonDeg: 30.77, latDeg: 20.19, altitudeM: 4500 },
 
@@ -193,13 +254,19 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
       hazardDraft: { ...DEFAULT_HAZARD_CONFIG },
       missionDraft: { ...DEFAULT_MISSION_REQUIREMENTS },
+      polygonDraft: { ...INITIAL_POLYGON_DRAFT },
 
       theme: "dark",
+      reducedMotionPref: "system",
+      presentationMode: false,
+      commandPaletteOpen: false,
+      shortcutsModalOpen: false,
+      guidedDemo: { active: false, paused: false, stepIndex: 0 },
       leftPanelCollapsed: false,
       rightPanelCollapsed: false,
       bottomPanelCollapsed: false,
       leftPanelWidth: 316,
-      rightPanelWidth: 372,
+      rightPanelWidth: 392,
       activeRightTab: "intelligence",
 
       setActiveDatasetId: (datasetId) =>
@@ -207,13 +274,16 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           activeDatasetId: datasetId,
           selectedBoulderId: null,
           selectedCell: null,
+          polygonDraft: { ...INITIAL_POLYGON_DRAFT },
         }),
       setActiveAnalysisId: (analysisId) =>
         set({
           activeAnalysisId: analysisId,
           selectedBoulderId: null,
           selectedCell: null,
+          polygonDraft: { ...INITIAL_POLYGON_DRAFT },
         }),
+      setActiveJobId: (activeJobId) => set({ activeJobId }),
       setModelAndProfile: (modelId, profile, mode) =>
         set((s) => ({
           selectedModelId: modelId,
@@ -224,13 +294,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setRenderView: (renderView) => set({ renderView }),
       setVerticalExaggeration: (verticalExaggeration) =>
         set({ verticalExaggeration: Math.max(0.5, Math.min(5.0, verticalExaggeration)) }),
+      setActiveTerrainOverlayId: (activeTerrainOverlayId) => set({ activeTerrainOverlayId }),
       dispatchCameraCommand: (kind) =>
         set((s) => ({ cameraCommand: { kind, seq: (s.cameraCommand?.seq ?? 0) + 1 } })),
       setCameraReadout: (cameraReadout) => set({ cameraReadout }),
       selectBoulder: (selectedBoulderId) =>
         set((s) => ({
           selectedBoulderId,
-          activeRightTab: selectedBoulderId ? "intelligence" : s.activeRightTab,
+          activeRightTab:
+            selectedBoulderId && s.activeRightTab !== "review" ? "intelligence" : s.activeRightTab,
         })),
       setHoveredBoulder: (hoveredBoulderId) => set({ hoveredBoulderId }),
       selectCell: (selectedCell) =>
@@ -260,8 +332,102 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       resetHazardDraft: () => set({ hazardDraft: { ...DEFAULT_HAZARD_CONFIG } }),
       updateMissionDraft: (patch) =>
         set((s) => ({ missionDraft: { ...s.missionDraft, ...patch } })),
+      startPolygonDraft: ({ mode, actionKind, targetBoulderId = null, initialPoints = [] }) =>
+        set({
+          renderView: "regional2d",
+          activeRightTab: "review",
+          polygonDraft: {
+            mode,
+            actionKind,
+            targetBoulderId,
+            pointsPx: initialPoints.slice(0, 512).map((p) => [p[0], p[1]]),
+            undoStack: [],
+            redoStack: [],
+            selectedVertexIndex: null,
+          },
+        }),
+      setPolygonPoints: (points, recordHistory = true) =>
+        set((s) => {
+          const capped = points.slice(0, 512).map((p): [number, number] => [p[0], p[1]]);
+          const undoStack = recordHistory
+            ? [...s.polygonDraft.undoStack.slice(-24), s.polygonDraft.pointsPx]
+            : s.polygonDraft.undoStack;
+          return {
+            polygonDraft: {
+              ...s.polygonDraft,
+              pointsPx: capped,
+              undoStack,
+              redoStack: recordHistory ? [] : s.polygonDraft.redoStack,
+            },
+          };
+        }),
+      undoPolygonEdit: () =>
+        set((s) => {
+          if (s.polygonDraft.undoStack.length === 0) return s;
+          const prev = s.polygonDraft.undoStack[s.polygonDraft.undoStack.length - 1];
+          return {
+            polygonDraft: {
+              ...s.polygonDraft,
+              pointsPx: prev,
+              undoStack: s.polygonDraft.undoStack.slice(0, -1),
+              redoStack: [...s.polygonDraft.redoStack.slice(-24), s.polygonDraft.pointsPx],
+            },
+          };
+        }),
+      redoPolygonEdit: () =>
+        set((s) => {
+          if (s.polygonDraft.redoStack.length === 0) return s;
+          const next = s.polygonDraft.redoStack[s.polygonDraft.redoStack.length - 1];
+          return {
+            polygonDraft: {
+              ...s.polygonDraft,
+              pointsPx: next,
+              undoStack: [...s.polygonDraft.undoStack.slice(-24), s.polygonDraft.pointsPx],
+              redoStack: s.polygonDraft.redoStack.slice(0, -1),
+            },
+          };
+        }),
+      setSelectedVertexIndex: (idx) =>
+        set((s) => ({ polygonDraft: { ...s.polygonDraft, selectedVertexIndex: idx } })),
+      cancelPolygonDraft: () => set({ polygonDraft: { ...INITIAL_POLYGON_DRAFT } }),
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set((s) => ({ theme: s.theme === "dark" ? "light" : "dark" })),
+      setReducedMotionPref: (reducedMotionPref) => set({ reducedMotionPref }),
+      setPresentationMode: (presentationMode) =>
+        set((s) => ({
+          presentationMode,
+          leftPanelCollapsed: presentationMode ? true : s.leftPanelCollapsed,
+          rightPanelCollapsed: presentationMode ? false : s.rightPanelCollapsed,
+        })),
+      togglePresentationMode: () =>
+        set((s) => {
+          const next = !s.presentationMode;
+          return {
+            presentationMode: next,
+            leftPanelCollapsed: next,
+            rightPanelCollapsed: false,
+          };
+        }),
+      setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+      setShortcutsModalOpen: (shortcutsModalOpen) => set({ shortcutsModalOpen }),
+      startGuidedDemo: () =>
+        set({
+          guidedDemo: { active: true, paused: false, stepIndex: 0 },
+          activeDatasetId: "apollo17",
+        }),
+      setGuidedDemoStep: (stepIndex) =>
+        set((s) => ({
+          guidedDemo: {
+            ...s.guidedDemo,
+            stepIndex: Math.max(0, Math.min(15, stepIndex)),
+          },
+        })),
+      toggleGuidedDemoPause: () =>
+        set((s) => ({
+          guidedDemo: { ...s.guidedDemo, paused: !s.guidedDemo.paused },
+        })),
+      exitGuidedDemo: () =>
+        set({ guidedDemo: { active: false, paused: false, stepIndex: 0 } }),
       togglePanel: (panel) =>
         set((s) => {
           if (panel === "left") return { leftPanelCollapsed: !s.leftPanelCollapsed };
@@ -270,22 +436,108 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }),
       setPanelWidth: (panel, width) =>
         set(() => {
-          const clamped = Math.max(260, Math.min(480, Math.round(width)));
+          const clamped = Math.max(260, Math.min(540, Math.round(width)));
           return panel === "left" ? { leftPanelWidth: clamped } : { rightPanelWidth: clamped };
         }),
       setActiveRightTab: (activeRightTab) => set({ activeRightTab }),
+      resetWorkspacePreferences: () =>
+        set({
+          theme: "dark",
+          reducedMotionPref: "system",
+          presentationMode: false,
+          globeMode: "discovery",
+          renderView: "globe",
+          verticalExaggeration: 2.0,
+          activeTerrainOverlayId: "orthomosaic",
+          leftPanelCollapsed: false,
+          rightPanelCollapsed: false,
+          bottomPanelCollapsed: false,
+          leftPanelWidth: 316,
+          rightPanelWidth: 392,
+          activeRightTab: "intelligence",
+          hazardDraft: { ...DEFAULT_HAZARD_CONFIG },
+          missionDraft: { ...DEFAULT_MISSION_REQUIREMENTS },
+          polygonDraft: { ...INITIAL_POLYGON_DRAFT },
+        }),
     }),
     {
       name: "lunaris-command-workspace-v1",
       partialize: (state) => ({
         theme: state.theme,
+        reducedMotionPref: state.reducedMotionPref,
         globeMode: state.globeMode,
         renderView: state.renderView,
+        verticalExaggeration: state.verticalExaggeration,
+        activeTerrainOverlayId: state.activeTerrainOverlayId,
         activeDatasetId: state.activeDatasetId,
         activeAnalysisId: state.activeAnalysisId,
         enabledLayers: state.enabledLayers,
         layerOpacities: state.layerOpacities,
+        leftPanelCollapsed: state.leftPanelCollapsed,
+        rightPanelCollapsed: state.rightPanelCollapsed,
+        bottomPanelCollapsed: state.bottomPanelCollapsed,
+        leftPanelWidth: state.leftPanelWidth,
+        rightPanelWidth: state.rightPanelWidth,
       }),
+      merge: (persisted, current) => {
+        if (!persisted || typeof persisted !== "object") return current;
+        const p = persisted as Partial<WorkspaceState>;
+        return {
+          ...current,
+          theme: p.theme === "light" || p.theme === "dark" ? p.theme : current.theme,
+          reducedMotionPref:
+            p.reducedMotionPref === "reduce" ||
+            p.reducedMotionPref === "normal" ||
+            p.reducedMotionPref === "system"
+              ? p.reducedMotionPref
+              : current.reducedMotionPref,
+          globeMode: p.globeMode === "exploration" ? "exploration" : "discovery",
+          renderView:
+            p.renderView === "regional2d" || p.renderView === "terrain3d" || p.renderView === "globe"
+              ? p.renderView
+              : current.renderView,
+          verticalExaggeration:
+            typeof p.verticalExaggeration === "number" && Number.isFinite(p.verticalExaggeration)
+              ? Math.max(0.5, Math.min(5.0, p.verticalExaggeration))
+              : current.verticalExaggeration,
+          activeTerrainOverlayId:
+            typeof p.activeTerrainOverlayId === "string" && p.activeTerrainOverlayId
+              ? p.activeTerrainOverlayId
+              : current.activeTerrainOverlayId,
+          activeDatasetId:
+            typeof p.activeDatasetId === "string" && p.activeDatasetId
+              ? p.activeDatasetId
+              : current.activeDatasetId,
+          activeAnalysisId:
+            typeof p.activeAnalysisId === "string" || p.activeAnalysisId === null
+              ? p.activeAnalysisId
+              : current.activeAnalysisId,
+          enabledLayers:
+            p.enabledLayers && typeof p.enabledLayers === "object"
+              ? { ...current.enabledLayers, ...p.enabledLayers }
+              : current.enabledLayers,
+          layerOpacities:
+            p.layerOpacities && typeof p.layerOpacities === "object"
+              ? { ...current.layerOpacities, ...p.layerOpacities }
+              : current.layerOpacities,
+          leftPanelCollapsed:
+            typeof p.leftPanelCollapsed === "boolean" ? p.leftPanelCollapsed : current.leftPanelCollapsed,
+          rightPanelCollapsed:
+            typeof p.rightPanelCollapsed === "boolean" ? p.rightPanelCollapsed : current.rightPanelCollapsed,
+          bottomPanelCollapsed:
+            typeof p.bottomPanelCollapsed === "boolean"
+              ? p.bottomPanelCollapsed
+              : current.bottomPanelCollapsed,
+          leftPanelWidth:
+            typeof p.leftPanelWidth === "number" && Number.isFinite(p.leftPanelWidth)
+              ? Math.max(260, Math.min(540, p.leftPanelWidth))
+              : current.leftPanelWidth,
+          rightPanelWidth:
+            typeof p.rightPanelWidth === "number" && Number.isFinite(p.rightPanelWidth)
+              ? Math.max(260, Math.min(540, p.rightPanelWidth))
+              : current.rightPanelWidth,
+        };
+      },
     }
   )
 );
