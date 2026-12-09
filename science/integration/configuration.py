@@ -24,6 +24,7 @@ class AnalysisRequest:
     source_imagery_path: str | Path
     dem_path: str | Path | None = None
     coverage_path: str | Path | None = None
+    assumed_gsd_m_per_px: float | None = None
     cached_catalogue_path: str | Path | None = None
     cached_stage02_json_path: str | Path | None = None
     checkpoint_path: str | Path | None = None

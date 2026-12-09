@@ -1,0 +1,96 @@
+"""LUNARIS Stage 04A/04B Core Configuration & Environment Settings (Tasks 03 & 18)."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _default_repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+class BackendSettings(BaseSettings):
+    """Environment-driven backend configuration with safe offline localhost defaults."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="LUNARIS_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "LUNARIS Core Scientific API"
+    app_version: str = "3.1.0-stage04ab"
+    environment: Literal["development", "test", "production"] = "development"
+
+    host: str = "127.0.0.1"
+    port: int = 8000
+    cors_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+        ]
+    )
+
+    repo_root: Path = Field(default_factory=_default_repo_root)
+    runtime_data_dir: Path | None = None
+    sqlite_db_path: Path | None = None
+    artifact_storage_dir: Path | None = None
+    upload_storage_dir: Path | None = None
+
+    # Execution & queue settings
+    queue_backend: Literal["local", "redis"] = "local"
+    redis_url: str = "redis://127.0.0.1:6379/0"
+    redis_queue_name: str = "lunaris_science"
+    worker_concurrency: int = 1
+    job_timeout_sec: int = 600
+    job_max_retries: int = 1
+    heartbeat_interval_sec: float = 2.0
+
+    # Security & upload limits
+    auth_mode: Literal["local_demo", "token"] = "local_demo"
+    api_token: str | None = None
+    max_upload_bytes: int = 64 * 1024 * 1024  # 64 MiB
+    max_decoded_pixels: int = 16_000_000  # 16 MP guard against decompression bombs
+    rate_limit_requests_per_min: int = 300
+    expose_internal_paths: bool = False  # Strictly False in API responses!
+
+    @model_validator(mode="after")
+    def _resolve_paths_and_security_guards(self) -> "BackendSettings":
+        base_rt = self.runtime_data_dir or (self.repo_root / "backend" / "runtime_data")
+        self.runtime_data_dir = Path(base_rt)
+        if self.sqlite_db_path is None:
+            self.sqlite_db_path = self.runtime_data_dir / "lunaris_core.sqlite3"
+        if self.artifact_storage_dir is None:
+            self.artifact_storage_dir = self.runtime_data_dir / "artifacts"
+        if self.upload_storage_dir is None:
+            self.upload_storage_dir = self.runtime_data_dir / "uploads"
+
+        if self.environment == "production" or (self.host not in ("127.0.0.1", "localhost", "::1")):
+            if self.auth_mode != "token" or not (self.api_token and len(self.api_token) >= 12):
+                raise ValueError(
+                    "Deploying beyond localhost requires LUNARIS_AUTH_MODE=token and strong LUNARIS_API_TOKEN."
+                )
+        return self
+
+    def redacted_summary(self) -> dict[str, object]:
+        """Return safe non-secret config view (never leaks tokens, Redis passwords, or host keys)."""
+        return {
+            "app_name": self.app_name,
+            "app_version": self.app_version,
+            "environment": self.environment,
+            "host": self.host,
+            "port": self.port,
+            "queue_backend": self.queue_backend,
+            "worker_concurrency": self.worker_concurrency,
+            "auth_mode": self.auth_mode,
+            "api_token_configured": bool(self.api_token),
+            "max_upload_bytes": self.max_upload_bytes,
+            "max_decoded_pixels": self.max_decoded_pixels,
+            "cors_origins": list(self.cors_origins),
+        }

@@ -270,7 +270,11 @@ class LunarisScienceEngine:
                 message="Loading source imagery and validating planetary CRS / terrain products.",
                 completed=completed, callback=progress_callback,
             )
-            src_raster = load_raster_product(request.source_imagery_path, expected_role="orthomosaic_imagery")
+            src_raster = load_raster_product(
+                request.source_imagery_path,
+                expected_role="orthomosaic_imagery",
+                assumed_gsd_m_per_px=request.assumed_gsd_m_per_px,
+            )
             dem_raster = load_raster_product(request.dem_path, expected_role="dem_elevation_m") if request.dem_path else None
             cov_raster = load_raster_product(request.coverage_path, expected_role="discrete_coverage_mask") if request.coverage_path else None
 

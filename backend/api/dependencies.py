@@ -1,0 +1,168 @@
+"""FastAPI dependency injection container & caller security resolvers (Tasks 03 & 18)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import Request
+
+from backend.core.config import BackendSettings
+from backend.core.security import InMemoryRateLimiter, resolve_caller_identity
+from backend.infrastructure import (
+    ArtifactStorageBackend,
+    JobQueueBackend,
+    LocalArtifactStorage,
+    LocalPersistentQueueAdapter,
+    RedisRQQueueAdapter,
+    SQLiteDatabase,
+)
+from backend.repositories import (
+    SQLiteAnalysisRepository,
+    SQLiteArtifactRepository,
+    SQLiteDatasetRepository,
+    SQLiteHazardVersionRepository,
+    SQLiteJobRepository,
+    SQLiteModelRepository,
+    SQLiteRevisionRepository,
+)
+from backend.services import (
+    AnalysisService,
+    ArtifactService,
+    DatasetService,
+    JobService,
+    ModelRegistryService,
+    ScienceCoordinatorService,
+)
+from backend.workers import ScientificWorkerService, register_worker_context
+
+
+@dataclass
+class AppContainer:
+    """Wires repository, storage, queue, science engine & services cleanly."""
+
+    settings: BackendSettings
+    db: SQLiteDatabase
+    storage: ArtifactStorageBackend
+    queue_adapter: JobQueueBackend
+    worker_service: ScientificWorkerService | None
+    rate_limiter: InMemoryRateLimiter
+    dataset_repo: SQLiteDatasetRepository
+    model_repo: SQLiteModelRepository
+    analysis_repo: SQLiteAnalysisRepository
+    revision_repo: SQLiteRevisionRepository
+    hazard_repo: SQLiteHazardVersionRepository
+    job_repo: SQLiteJobRepository
+    artifact_repo: SQLiteArtifactRepository
+    model_service: ModelRegistryService
+    dataset_service: DatasetService
+    artifact_service: ArtifactService
+    science_service: ScienceCoordinatorService
+    job_service: JobService
+    analysis_service: AnalysisService
+
+    def shutdown(self) -> None:
+        if self.worker_service is not None:
+            self.worker_service.shutdown(wait=True)
+        self.db.close()
+
+
+def build_app_container(
+    settings: BackendSettings | None = None,
+    *,
+    start_worker: bool = True,
+) -> AppContainer:
+    cfg = settings or BackendSettings()
+    assert cfg.sqlite_db_path is not None and cfg.artifact_storage_dir is not None
+    db = SQLiteDatabase(cfg.sqlite_db_path)
+    storage = LocalArtifactStorage(cfg.artifact_storage_dir)
+    rate_limiter = InMemoryRateLimiter(max_per_min=cfg.rate_limit_requests_per_min)
+
+    dataset_repo = SQLiteDatasetRepository(db)
+    model_repo = SQLiteModelRepository(db)
+    analysis_repo = SQLiteAnalysisRepository(db)
+    revision_repo = SQLiteRevisionRepository(db)
+    hazard_repo = SQLiteHazardVersionRepository(db)
+    job_repo = SQLiteJobRepository(db)
+    artifact_repo = SQLiteArtifactRepository(db)
+
+    model_svc = ModelRegistryService(settings=cfg, model_repo=model_repo)
+    dataset_svc = DatasetService(settings=cfg, dataset_repo=dataset_repo, storage=storage)
+    artifact_svc = ArtifactService(settings=cfg, artifact_repo=artifact_repo, storage=storage)
+    science_svc = ScienceCoordinatorService(
+        settings=cfg,
+        analysis_repo=analysis_repo,
+        revision_repo=revision_repo,
+        hazard_repo=hazard_repo,
+        dataset_service=dataset_svc,
+        model_service=model_svc,
+        artifact_service=artifact_svc,
+        storage=storage,
+    )
+
+    worker_svc: ScientificWorkerService | None = None
+    if start_worker:
+        worker_svc = ScientificWorkerService(settings=cfg, job_repo=job_repo)
+
+    if cfg.queue_backend == "redis":
+        queue_adapter: JobQueueBackend = RedisRQQueueAdapter(
+            redis_url=cfg.redis_url,
+            queue_name=cfg.redis_queue_name,
+        )
+    else:
+        assert worker_svc is not None, "Local queue backend requires start_worker=True."
+        queue_adapter = LocalPersistentQueueAdapter(worker_svc.submit_local)
+
+    job_svc = JobService(settings=cfg, job_repo=job_repo, queue_adapter=queue_adapter)
+    analysis_svc = AnalysisService(
+        settings=cfg,
+        analysis_repo=analysis_repo,
+        revision_repo=revision_repo,
+        hazard_repo=hazard_repo,
+        dataset_service=dataset_svc,
+        model_service=model_svc,
+        science_service=science_svc,
+        job_service=job_svc,
+        artifact_service=artifact_svc,
+    )
+
+    container = AppContainer(
+        settings=cfg,
+        db=db,
+        storage=storage,
+        queue_adapter=queue_adapter,
+        worker_service=worker_svc,
+        rate_limiter=rate_limiter,
+        dataset_repo=dataset_repo,
+        model_repo=model_repo,
+        analysis_repo=analysis_repo,
+        revision_repo=revision_repo,
+        hazard_repo=hazard_repo,
+        job_repo=job_repo,
+        artifact_repo=artifact_repo,
+        model_service=model_svc,
+        dataset_service=dataset_svc,
+        artifact_service=artifact_svc,
+        science_service=science_svc,
+        job_service=job_svc,
+        analysis_service=analysis_svc,
+    )
+    register_worker_context(container)
+    return container
+
+
+def get_container(request: Request) -> AppContainer:
+    return request.app.state.container
+
+
+def require_read_access(request: Request) -> dict[str, Any]:
+    container = get_container(request)
+    client_host = request.client.host if request.client else "unknown"
+    container.rate_limiter.check(client_host)
+    return resolve_caller_identity(request, container.settings, require_mutation_access=False)
+
+
+def require_mutation_access(request: Request) -> dict[str, Any]:
+    container = get_container(request)
+    client_host = request.client.host if request.client else "unknown"
+    container.rate_limiter.check(client_host)
+    return resolve_caller_identity(request, container.settings, require_mutation_access=True)

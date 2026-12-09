@@ -26,3 +26,7 @@ COLAB_READY/*.zip
 scientific_data/prepared_local_idxy/
 COLAB_READY/
 science/reports/*/export_bundle/
+backend/runtime_data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
