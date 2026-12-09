@@ -10,6 +10,7 @@ import type {
   SpatialBoulderFeature,
   TerrainGridResponse,
   TerrainMetadataResponse,
+  TouchdownSimulationResult,
   VisualizationLayerDescriptor,
 } from "@/types/lunaris";
 
@@ -33,6 +34,8 @@ export interface LunarTerrain3DViewerProps {
   landingResult?: LandingOptimizationResult | null;
   selectedCandidateId?: string | null;
   roverResult?: RoverRouteResult | null;
+  simulationResult?: TouchdownSimulationResult | null;
+  selectedSimCandidateId?: string | null;
   force2DFallback?: boolean;
   onSelectBoulder: (boulderId: string | null) => void;
   onSelectCell: (cell: SelectedCellTarget) => void;
@@ -186,6 +189,8 @@ export default function LunarTerrain3DViewer({
   landingResult,
   selectedCandidateId,
   roverResult,
+  simulationResult,
+  selectedSimCandidateId,
   force2DFallback = false,
   onSelectBoulder,
   onSelectCell,
@@ -440,8 +445,37 @@ export default function LunarTerrain3DViewer({
       roverCoords = arr;
     }
 
-    return { landingCoords, roverCoords };
-  }, [elevationGrid, boundsLonLat, elevRange, spanM, landingResult, selectedCandidateId, roverResult]);
+    let contourCoords: Float32Array | null = null;
+    if (simulationResult) {
+      const sCands =
+        simulationResult.candidates.length > 0
+          ? simulationResult.candidates
+          : simulationResult.exploratory_candidates;
+      const activeS = sCands.find((c) => c.candidate_id === selectedSimCandidateId) ?? sCands[0];
+      const c95 = activeS?.dispersion_contours?.find((d) => d.contour_id === "95_percent");
+      if (c95?.ring_px && c95.ring_px.length >= 3) {
+        const wPx = activeLayerDesc?.width_px ?? 840;
+        const hPx = activeLayerDesc?.height_px ?? 840;
+        const arr = new Float32Array((c95.ring_px.length - 1) * 6);
+        let ptr = 0;
+        for (let i = 0; i < c95.ring_px.length - 1; i++) {
+          const u0 = c95.ring_px[i][0] / Math.max(1, wPx);
+          const v0 = c95.ring_px[i][1] / Math.max(1, hPx);
+          const u1 = c95.ring_px[i + 1][0] / Math.max(1, wPx);
+          const v1 = c95.ring_px[i + 1][1] / Math.max(1, hPx);
+          arr[ptr++] = (u0 - 0.5) * 2.0;
+          arr[ptr++] = sampleElevationNormalized(elevationGrid, elevRange[0], elevRange[1], u0, v0, spanM) + 0.0055;
+          arr[ptr++] = (v0 - 0.5) * 2.0;
+          arr[ptr++] = (u1 - 0.5) * 2.0;
+          arr[ptr++] = sampleElevationNormalized(elevationGrid, elevRange[0], elevRange[1], u1, v1, spanM) + 0.0055;
+          arr[ptr++] = (v1 - 0.5) * 2.0;
+        }
+        contourCoords = arr;
+      }
+    }
+
+    return { landingCoords, roverCoords, contourCoords };
+  }, [elevationGrid, boundsLonLat, elevRange, spanM, landingResult, selectedCandidateId, roverResult, simulationResult, selectedSimCandidateId, activeLayerDesc]);
 
   const useFallback = force2DFallback || webglFailed;
 
@@ -593,7 +627,7 @@ export default function LunarTerrain3DViewer({
         boulderScreenPtsRef.current = screenList;
       }
 
-      if (missionLineSegments.landingCoords || missionLineSegments.roverCoords) {
+      if (missionLineSegments.landingCoords || missionLineSegments.roverCoords || missionLineSegments.contourCoords) {
         gl.disableVertexAttribArray(aNorm);
         gl.disableVertexAttribArray(aUv);
         gl.uniform1f(uUseFlatColor, 1.0);
@@ -603,6 +637,12 @@ export default function LunarTerrain3DViewer({
           gl.bufferData(gl.ARRAY_BUFFER, missionLineSegments.landingCoords, gl.DYNAMIC_DRAW);
           gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
           gl.drawArrays(gl.LINES, 0, missionLineSegments.landingCoords.length / 3);
+        }
+        if (missionLineSegments.contourCoords) {
+          gl.uniform4f(uFlatColor, 0.259, 0.851, 0.961, 1.0);
+          gl.bufferData(gl.ARRAY_BUFFER, missionLineSegments.contourCoords, gl.DYNAMIC_DRAW);
+          gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+          gl.drawArrays(gl.LINES, 0, missionLineSegments.contourCoords.length / 3);
         }
         if (missionLineSegments.roverCoords) {
           gl.uniform4f(uFlatColor, 0.353, 0.831, 0.769, 1.0);

@@ -138,6 +138,10 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
                 result_summary = _run_optimize_landing_job(ctx, aid, payload, job_id, cancel_tok)
             elif jtype == "PLAN_ROVER_ROUTE":
                 result_summary = _run_plan_rover_job(ctx, aid, payload, job_id, cancel_tok)
+            elif jtype == "SIMULATE_TOUCHDOWN":
+                result_summary = _run_simulate_touchdown_job(ctx, aid, payload, job_id, cancel_tok)
+            elif jtype == "COMPARE_MISSION_SCENARIOS":
+                result_summary = _run_compare_scenarios_job(ctx, aid, payload, job_id, cancel_tok)
             else:
                 raise ValueError(f"Unsupported job_type: {jtype}")
 
@@ -567,6 +571,218 @@ def _run_plan_rover_job(
         "mission_kind": "ROVER",
         "status": res.status,
         "feasible": res.feasible,
+        "ai_inference_reexecuted": False,
+        **persisted,
+    }
+
+
+def _run_simulate_touchdown_job(
+    ctx: Any,
+    aid: str,
+    payload: dict[str, Any],
+    job_id: str,
+    cancel_tok: CancellationToken,
+) -> dict[str, Any]:
+    from backend.services.mission_service import resolve_distribution_spec, resolve_spacecraft_profile
+    from science.mission.candidate_generation import CandidateSearchConfig
+
+    job_repo = ctx.job_repo
+    science = ctx.science_service
+    mission = ctx.mission_service
+    session = science.ensure_session_loaded(aid)
+    cancel_tok.check()
+
+    profile = resolve_spacecraft_profile(payload)
+    dist = resolve_distribution_spec(payload)
+    s_raw = payload.get("search_settings") or {}
+    cfg = CandidateSearchConfig(
+        position_step_m=float(s_raw.get("position_step_m", 2.0)),
+        orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
+        refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
+        refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
+        top_k=int(s_raw.get("top_k", 5)),
+        min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
+        max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
+    )
+    custom_poses = (
+        [(float(p[0]), float(p[1]), float(p[2])) for p in payload["custom_poses_xy_theta"]]
+        if payload.get("custom_poses_xy_theta")
+        else None
+    )
+
+    def _on_sim_progress(frac: float, msg: str) -> None:
+        if (j := job_repo.get(job_id)) and j["cancel_requested"]:
+            cancel_tok.cancel("Simulation cancelled via API.")
+        job_repo.update_progress(
+            job_id,
+            status="RUNNING",
+            phase="RUNNING_OPTIONAL_SCIENCE",
+            progress_fraction=min(0.85, max(0.10, float(frac))),
+            message=msg,
+        )
+
+    res = mission.simulation_engine.simulate_from_session(
+        session,
+        profile,
+        dist,
+        stage_mode=payload.get("stage_mode", "two_stage"),
+        screening_mode=payload.get("screening_mode", "strict_scientific"),
+        search_cfg=cfg,
+        custom_poses_xy_theta=custom_poses,
+        screening_samples_override=payload.get("screening_sample_count"),
+        finalist_samples_override=payload.get("finalist_sample_count"),
+        include_sensitivity=bool(payload.get("include_sensitivity", False)),
+        cancel_token=cancel_tok,
+        progress_cb=_on_sim_progress,
+        force_recompute=bool(payload.get("force_recompute", False)),
+    )
+    cancel_tok.check()
+
+    job_repo.update_progress(
+        job_id,
+        status="RUNNING",
+        phase="PACKAGING_ARTIFACTS",
+        progress_fraction=0.92,
+        message="Persisting SHA-256 verified conditional simulation bundle.",
+    )
+    persisted = mission.persist_sim_or_cmp_result(
+        analysis_id=aid,
+        result_kind="SIMULATION",
+        profile_id=profile.profile_id,
+        job_id=job_id,
+        result_dict=res.to_dict(),
+    )
+    return {
+        "analysis_id": aid,
+        "mission_kind": "SIMULATION",
+        "outcome_status": res.outcome_status,
+        "ai_inference_reexecuted": False,
+        **persisted,
+    }
+
+
+def _run_compare_scenarios_job(
+    ctx: Any,
+    aid: str,
+    payload: dict[str, Any],
+    job_id: str,
+    cancel_tok: CancellationToken,
+) -> dict[str, Any]:
+    from backend.services.mission_service import resolve_distribution_spec, resolve_spacecraft_profile
+    from science.mission.candidate_generation import CandidateSearchConfig
+    from science.mission.comparison.scenarios import MissionScenarioRecord
+
+    job_repo = ctx.job_repo
+    science = ctx.science_service
+    mission = ctx.mission_service
+    session = science.ensure_session_loaded(aid)
+    cancel_tok.check()
+
+    kind = payload.get("comparison_kind", "paired_baselines")
+    job_repo.update_progress(
+        job_id,
+        status="RUNNING",
+        phase="RUNNING_OPTIONAL_SCIENCE",
+        progress_fraction=0.25,
+        message=f"Executing Stage 06E paired mission comparison ({kind}).",
+    )
+
+    if kind == "paired_baselines":
+        profile = resolve_spacecraft_profile(payload)
+        dist = resolve_distribution_spec(payload)
+        s_raw = payload.get("search_settings") or {}
+        cfg = CandidateSearchConfig(
+            position_step_m=float(s_raw.get("position_step_m", 2.0)),
+            orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
+            refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
+            refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
+            top_k=int(s_raw.get("top_k", 5)),
+            min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
+            max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
+        )
+        res_dict = mission.comparison_engine.compare_baselines_from_session(
+            session,
+            profile,
+            dist,
+            search_cfg=cfg,
+            sample_count_override=int(payload.get("sample_count", dist.sample_count)),
+            force_recompute=bool(payload.get("force_recompute", False)),
+        )
+        profile_label = profile.profile_id
+    else:
+        s_ids = payload.get("scenario_ids") or []
+        scen_objs: list[MissionScenarioRecord] = []
+        scen_specs: list[Any] = []
+        for sid in s_ids:
+            sd = mission._missions.get_scenario(aid, str(sid))
+            if sd is None:
+                raise RuntimeError(f"Scenario not found: {sid}")
+            sr = MissionScenarioRecord(
+                scenario_id=sd["scenario_id"],
+                label=sd["label"],
+                dataset_id=sd.get("dataset_id"),
+                analysis_id=sd.get("analysis_id"),
+                revision_id=sd["revision_id"],
+                checkpoint_sha256=sd.get("checkpoint_sha256"),
+                inference_profile=sd["inference_profile"],
+                hazard_version=int(sd["hazard_version"]),
+                evidence_digest=sd["evidence_digest"],
+                profile=sd["profile"],
+                distribution=sd["distribution"],
+                search_settings=sd["search_settings"],
+                screening_mode=sd["screening_mode"],
+                stage_mode=sd["stage_mode"],
+                scenario_digest=sd["scenario_digest"],
+                parent_scenario_id=sd.get("parent_scenario_id"),
+                notes=sd.get("notes", ""),
+                scientific_limitations=tuple(sd.get("scientific_limitations", [])),
+                created_utc=sd.get("created_utc", ""),
+            )
+            scen_objs.append(sr)
+            prof_s = resolve_spacecraft_profile({"custom_profile": sd["profile"]})
+            dist_s = resolve_distribution_spec({"distribution": sd["distribution"]})
+            s_raw = sd["search_settings"]
+            cfg_s = CandidateSearchConfig(
+                position_step_m=float(s_raw.get("position_step_m", 2.0)),
+                orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
+                refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
+                refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
+                top_k=int(s_raw.get("top_k", 5)),
+                min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
+                max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
+            )
+            scen_specs.append((prof_s, dist_s, cfg_s))
+
+        res_dict = mission.comparison_engine.compare_scenarios_from_session(
+            session,
+            scen_objs,
+            scenario_specs=scen_specs,
+            sampling_method=payload.get("sampling_method", "monte_carlo"),
+            seed=int(payload.get("seed", 42)),
+            sample_count=int(payload.get("sample_count", 1000)),
+            force_recompute=bool(payload.get("force_recompute", False)),
+        )
+        profile_label = f"multi:{len(scen_objs)}"
+
+    cancel_tok.check()
+    job_repo.update_progress(
+        job_id,
+        status="RUNNING",
+        phase="PACKAGING_ARTIFACTS",
+        progress_fraction=0.92,
+        message="Persisting SHA-256 verified mission comparison bundle.",
+    )
+    persisted = mission.persist_sim_or_cmp_result(
+        analysis_id=aid,
+        result_kind="COMPARISON",
+        profile_id=profile_label,
+        job_id=job_id,
+        result_dict=res_dict,
+    )
+    return {
+        "analysis_id": aid,
+        "mission_kind": "COMPARISON",
+        "comparison_kind": kind,
         "ai_inference_reexecuted": False,
         **persisted,
     }

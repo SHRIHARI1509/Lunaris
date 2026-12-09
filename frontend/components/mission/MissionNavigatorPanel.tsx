@@ -23,16 +23,24 @@ import {
   YAxis,
 } from "recharts";
 import { MissionCompatibilityPanel } from "@/components/scientific/MissionCompatibilityPanel";
+import { MissionComparePanel } from "@/components/mission/MissionComparePanel";
+import { SimulationPanel } from "@/components/mission/SimulationPanel";
 import { AvailabilityBadge, Button, ErrorBanner, MetricRow, PanelCard, SectionHeader } from "@/components/ui/Primitives";
 import type {
   BuiltinMissionProfile,
   LandingCandidateRecord,
   LandingOptimizationResult,
   LandingOptimizeRequestPayload,
+  MissionComparisonRequestPayload,
+  MissionComparisonResult,
   MissionRequirementsInput,
+  MissionScenarioCreatePayload,
+  MissionScenarioRecord,
   NavigatorMissionMode,
   RoverRouteRequestPayload,
   RoverRouteResult,
+  SimulationRunRequestPayload,
+  TouchdownSimulationResult,
 } from "@/types/lunaris";
 
 export function MissionNavigatorPanel({
@@ -70,6 +78,21 @@ export function MissionNavigatorPanel({
   compatError,
   onUpdateCompatDraft,
   onAssessCompat,
+  simulationResult,
+  selectedSimCandidateId,
+  onSelectSimCandidateId,
+  selectedSampleIndex,
+  onSelectSampleIndex,
+  isSubmittingSimulation,
+  simulationError,
+  onRunSimulation,
+  scenarios,
+  comparisonResult,
+  isCreatingScenario,
+  isSubmittingComparison,
+  comparisonError,
+  onCreateScenario,
+  onRunComparison,
   theme,
 }: {
   analysisId: string | null;
@@ -106,6 +129,21 @@ export function MissionNavigatorPanel({
   compatError?: string | null;
   onUpdateCompatDraft: (p: Partial<MissionRequirementsInput>) => void;
   onAssessCompat: (req: MissionRequirementsInput) => void;
+  simulationResult?: TouchdownSimulationResult | null;
+  selectedSimCandidateId?: string | null;
+  onSelectSimCandidateId?: (id: string | null) => void;
+  selectedSampleIndex?: number | null;
+  onSelectSampleIndex?: (idx: number | null) => void;
+  isSubmittingSimulation?: boolean;
+  simulationError?: string | null;
+  onRunSimulation?: (payload: SimulationRunRequestPayload) => void;
+  scenarios?: MissionScenarioRecord[];
+  comparisonResult?: MissionComparisonResult | null;
+  isCreatingScenario?: boolean;
+  isSubmittingComparison?: boolean;
+  comparisonError?: string | null;
+  onCreateScenario?: (payload: MissionScenarioCreatePayload) => void;
+  onRunComparison?: (payload: MissionComparisonRequestPayload) => void;
   theme: "dark" | "light";
 }) {
   const landerProfiles = useMemo(() => profiles.filter((p) => p.mission_kind === "lander"), [profiles]);
@@ -165,22 +203,24 @@ export function MissionNavigatorPanel({
           action={<Compass className="h-4 w-4 text-[var(--accent-primary)]" />}
         />
         <div className="p-2.5">
-          <div className="grid grid-cols-3 gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-medium">
-            {(["LANDING", "FOOTPRINT", "ROVER"] as NavigatorMissionMode[]).map((m) => (
+          <div className="grid grid-cols-5 gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[10px] font-medium">
+            {(["LANDING", "FOOTPRINT", "ROVER", "SIMULATION", "COMPARE"] as NavigatorMissionMode[]).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => onSetMode(m)}
-                className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 transition-colors ${
+                className={`flex items-center justify-center gap-0.5 rounded px-1 py-1.5 transition-colors ${
                   mode === m
                     ? "bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {m === "LANDING" && <Rocket className="h-3 w-3" />}
-                {m === "FOOTPRINT" && <GitCompare className="h-3 w-3" />}
-                {m === "ROVER" && <Navigation className="h-3 w-3" />}
-                {m}
+                {m === "LANDING" && <Rocket className="h-3 w-3 shrink-0" />}
+                {m === "FOOTPRINT" && <Footprints className="h-3 w-3 shrink-0" />}
+                {m === "ROVER" && <Navigation className="h-3 w-3 shrink-0" />}
+                {m === "SIMULATION" && <Crosshair className="h-3 w-3 shrink-0" />}
+                {m === "COMPARE" && <GitCompare className="h-3 w-3 shrink-0" />}
+                <span className="truncate">{m === "SIMULATION" ? "SIM" : m}</span>
               </button>
             ))}
           </div>
@@ -814,6 +854,45 @@ export function MissionNavigatorPanel({
             </PanelCard>
           )}
         </>
+      )}
+
+      {/* SIMULATION PANEL (Stage 06D) */}
+      {mode === "SIMULATION" && (
+        <SimulationPanel
+          analysisId={analysisId}
+          profiles={profiles}
+          selectedLanderProfileId={selectedLanderProfileId}
+          onSelectLanderProfileId={onSelectLanderProfileId}
+          landingScreeningMode={landingScreeningMode}
+          onSetLandingScreeningMode={onSetLandingScreeningMode}
+          simulationResult={simulationResult ?? null}
+          selectedCandidateId={selectedSimCandidateId ?? null}
+          onSelectCandidateId={(id) => onSelectSimCandidateId?.(id)}
+          selectedSampleIndex={selectedSampleIndex ?? null}
+          onSelectSampleIndex={(idx) => onSelectSampleIndex?.(idx)}
+          isSubmitting={Boolean(isSubmittingSimulation)}
+          error={simulationError}
+          onRunSimulation={(payload) => onRunSimulation?.(payload)}
+          onSwitchTo2D={onSwitchTo2D}
+          theme={theme}
+        />
+      )}
+
+      {/* COMPARE PANEL (Stage 06E) */}
+      {mode === "COMPARE" && (
+        <MissionComparePanel
+          analysisId={analysisId}
+          profiles={profiles}
+          selectedLanderProfileId={selectedLanderProfileId}
+          scenarios={scenarios ?? []}
+          comparisonResult={comparisonResult ?? null}
+          isCreatingScenario={Boolean(isCreatingScenario)}
+          isSubmittingComparison={Boolean(isSubmittingComparison)}
+          error={comparisonError}
+          onCreateScenario={(payload) => onCreateScenario?.(payload)}
+          onRunComparison={(payload) => onRunComparison?.(payload)}
+          theme={theme}
+        />
       )}
 
       {/* Preserve existing Quick Mission Compatibility Screen cleanly */}

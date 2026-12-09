@@ -2,8 +2,16 @@ import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MissionNavigatorPanel } from "@/components/mission/MissionNavigatorPanel";
+import { MissionComparePanel } from "@/components/mission/MissionComparePanel";
+import { SimulationPanel } from "@/components/mission/SimulationPanel";
 import { DEFAULT_MISSION_REQUIREMENTS } from "@/stores/workspaceStore";
-import type { BuiltinMissionProfile, LandingOptimizationResult, RoverRouteResult } from "@/types/lunaris";
+import type {
+  BuiltinMissionProfile,
+  LandingOptimizationResult,
+  MissionComparisonResult,
+  RoverRouteResult,
+  TouchdownSimulationResult,
+} from "@/types/lunaris";
 
 const PROFILES: BuiltinMissionProfile[] = [
   {
@@ -222,5 +230,259 @@ describe("Stage 06 LUNARIS Navigator Components", () => {
     expect(screen.getByText(/Route Unavailable \(UNAVAILABLE\)/i)).toBeTruthy();
     expect(screen.getByText("BLOCKED", { exact: true })).toBeTruthy();
     expect(screen.getByText(/endpoint preserved/i)).toBeTruthy();
+  });
+
+  it("renders SIMULATION exposure intervals, Sobol safeguards, and touchdown inspection", () => {
+    const simMock: TouchdownSimulationResult = {
+      result_id: "sim_mock1",
+      analysis_id: "an_demo",
+      revision_id: "rev_0000_ai_baseline",
+      hazard_version: 1,
+      simulation_cache_key: "sim_ck",
+      cache_hit: false,
+      ai_inference_reexecuted: false,
+      profile: {},
+      distribution: {
+        distribution_id: "d2m",
+        mean_x_m: 0,
+        mean_y_m: 0,
+        sigma_x_m: 2,
+        sigma_y_m: 2,
+        rho_xy: 0,
+        orientation_sigma_deg: 0,
+        nominal_orientation_deg: 0,
+        seed: 42,
+        sampling_method: "monte_carlo",
+        sample_count: 1000,
+        sobol_scramble_replicates: 4,
+      },
+      stage_mode: "two_stage",
+      screening_sample_count: 1000,
+      finalist_sample_count: 10000,
+      sample_metadata: {},
+      finalist_sample_metadata: null,
+      screening_mode: "exploratory_mapped_only",
+      outcome_status: "LIMITED_SCREENING_ONLY",
+      gate_assessment: LANDING_ABSTAIN_RES.gate_assessment,
+      candidates: [],
+      exploratory_candidates: [
+        {
+          candidate_id: "cand_sim_1",
+          risk_rank: 1,
+          pareto_optimal: true,
+          screening_classification: "LIMITED_MAPPED_OBSTACLE_SCREENING_ONLY",
+          x_m: 100,
+          y_m: 200,
+          theta_deg: 0,
+          center_px: [420, 420],
+          center_lunar_lon_lat_deg: [30.77, 20.19],
+          body_polygon_px: [],
+          foot_polygons_px: [],
+          buffered_polygon_px: [],
+          nominal_evaluation: {
+            candidate_id: "cand_sim_1",
+            x_m: 100,
+            y_m: 200,
+            theta_deg: 0,
+            feasible: true,
+            reason_codes: [],
+            nearest_obstacle_id: "b1",
+            nominal_clearance_m: 18.2,
+            buffered_clearance_m: 17.2,
+            footprint_area_m2: 16,
+            buffered_area_m2: 36,
+            mapped_obstacle_intersection_m2: 0,
+            mapped_obstacle_exposure_fraction: 0,
+            foot_intersections: [],
+            outside_observed_area_m2: 0,
+            observed_coverage_fraction: 1,
+            unknown_intersection_m2: 0,
+            unknown_exposure_fraction: 0,
+            terrain_stats: {
+              terrain_available: true,
+              elevation_min_m: -2630,
+              elevation_max_m: -2629,
+              elevation_range_m: 1,
+              slope_mean_deg: 3.1,
+              slope_max_deg: 4.5,
+              roughness_max_m: 0.1,
+              valid_terrain_fraction: 1,
+              dem_native_gsd_m: 2,
+              sampling_baseline_note: "DEM 2m",
+            },
+            boundary_contact_violation: false,
+            constraint_checks: {},
+          },
+          exposure: {
+            sample_count: 10000,
+            h_count: 120,
+            u_count: 30,
+            h_only_count: 110,
+            u_only_count: 20,
+            h_and_u_count: 10,
+            neither_count: 9860,
+            h_or_u_count: 140,
+            p_h: 0.012,
+            p_u: 0.003,
+            p_h_and_u: 0.001,
+            p_h_or_u: 0.014,
+            complement_neither_fraction: 0.986,
+            complement_label: "Neither mapped event observed under the assumed scenario",
+            slope_violation_count: 0,
+            roughness_violation_count: 0,
+            cause_counts: { body_collision: 90, foot_collision: 30 },
+            intervals_applicable: true,
+            intervals: {
+              p_h_or_u: {
+                estimate: 0.014,
+                lower: 0.0119,
+                upper: 0.0165,
+                confidence_level: 0.95,
+                event_count: 140,
+                sample_count: 10000,
+                method: "wilson_score",
+                scope_note: "IID only",
+              },
+            },
+            sobol_variability: null,
+            clearance_quantiles: {
+              min_m: 0.0,
+              p05_m: 4.2,
+              median_m: 18.1,
+              p95_m: 22.4,
+              max_m: 24.0,
+              collision_frequency: 0.012,
+              definition: "unbuffered",
+              zero_clearance_note: "0.0 indicates contact only",
+            },
+          },
+          dispersion_contours: [],
+          full_sample_count: 10000,
+          rendered_sample_count: 1,
+          rendered_samples: [
+            {
+              sample_index: 7,
+              dx_m: 1.5,
+              dy_m: -0.8,
+              dtheta_deg: 0,
+              x_m: 101.5,
+              y_m: 199.2,
+              theta_deg: 0,
+              px: [422, 421],
+              event_h: true,
+              event_u: false,
+              event_category: "H_ONLY",
+              nominal_clearance_m: 0.0,
+              cause_flags: ["body_collision"],
+            },
+          ],
+          convergence_trace: [],
+          explanation: "Exploratory simulation",
+        },
+      ],
+      pareto_frontier_ids: ["cand_sim_1"],
+      sensitivity_runs: [],
+      runtime_ms: 410,
+      diagnostics: {},
+      scientific_limitations: [],
+      is_flight_certified: false,
+      created_utc: "2026-12-09T00:00:00Z",
+    };
+    const onRun = vi.fn();
+    render(
+      <SimulationPanel
+        analysisId="an_demo"
+        profiles={PROFILES}
+        selectedLanderProfileId="heavy_lander_8m"
+        onSelectLanderProfileId={vi.fn()}
+        landingScreeningMode="exploratory_mapped_only"
+        onSetLandingScreeningMode={vi.fn()}
+        simulationResult={simMock}
+        selectedCandidateId="cand_sim_1"
+        onSelectCandidateId={vi.fn()}
+        selectedSampleIndex={7}
+        onSelectSampleIndex={vi.fn()}
+        isSubmitting={false}
+        error={null}
+        onRunSimulation={onRun}
+        onSwitchTo2D={vi.fn()}
+        theme="dark"
+      />
+    );
+    expect(screen.getByText(/Full Simulated N=10,000/i)).toBeTruthy();
+    expect(screen.getByText(/95% Wilson CI/i)).toBeTruthy();
+    expect(screen.getByText(/Touchdown #7/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Run Conditional Touchdown Simulation/i }));
+    expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders COMPARE abstained Baseline A without rewarding zero exposure", () => {
+    const cmpMock: MissionComparisonResult = {
+      result_id: "cmp_mock1",
+      comparison_kind: "paired_baselines",
+      analysis_id: "an_demo",
+      revision_id: "rev_0000_ai_baseline",
+      comparison_cache_key: "cmp_ck",
+      cache_hit: false,
+      ai_inference_reexecuted: false,
+      evidence_compatible: true,
+      compatibility_warnings: [],
+      baseline_outcomes: [
+        {
+          method_id: "fixed_threshold",
+          method_label: "Baseline A — Fixed-Threshold",
+          candidate_domain_size: 100,
+          positions_examined: 100,
+          poses_examined: 100,
+          nominal_accepted_positions: 0,
+          nominal_retained_fraction: 0,
+          retained_area_m2: 0,
+          abstained: true,
+          abstention_reason: "Accepted 0 cells",
+          selected_pose_xy_theta: null,
+          selected_pose_px: null,
+          exact_nominal_violation: null,
+          false_acceptance_against_mapped: 0,
+          independent_false_low_hazard_rate: null,
+          independent_reference_note: "No independent reference",
+          p_h: null,
+          p_u: null,
+          p_h_or_u: null,
+          p_h_and_u: null,
+          exposure_summary: null,
+          search_runtime_ms: 12,
+          method_disclosures: [],
+        },
+      ],
+      paired_differences: [
+        {
+          method_a: "LUNARIS Exact",
+          method_b: "Baseline A (Fixed-Threshold)",
+          comparable: false,
+          reason: "METHOD_ABSTAINED_NO_CANDIDATES",
+        },
+      ],
+      scientific_limitations: [],
+      runtime_ms: 52,
+      created_utc: "2026-12-09T00:00:00Z",
+    };
+    render(
+      <MissionComparePanel
+        analysisId="an_demo"
+        profiles={PROFILES}
+        selectedLanderProfileId="heavy_lander_8m"
+        scenarios={[]}
+        comparisonResult={cmpMock}
+        isCreatingScenario={false}
+        isSubmittingComparison={false}
+        error={null}
+        onCreateScenario={vi.fn()}
+        onRunComparison={vi.fn()}
+        theme="dark"
+      />
+    );
+    expect(screen.getByText("ABSTAINED", { exact: true })).toBeTruthy();
+    expect(screen.getByText(/never scored as 0%/i)).toBeTruthy();
+    expect(screen.getByText(/METHOD_ABSTAINED_NO_CANDIDATES/i)).toBeTruthy();
   });
 });

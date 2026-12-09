@@ -8,6 +8,7 @@ import type {
   LandingOptimizationResult,
   RoverRouteResult,
   SpatialBoulderFeature,
+  TouchdownSimulationResult,
   VisualizationLayerDescriptor,
 } from "@/types/lunaris";
 
@@ -31,6 +32,10 @@ export interface Regional2DCanvasProps {
   roverStartPx?: [number, number] | null;
   roverDestPx?: [number, number] | null;
   roverPickTarget?: "start" | "destination" | null;
+  simulationResult?: TouchdownSimulationResult | null;
+  selectedSimCandidateId?: string | null;
+  selectedSampleIndex?: number | null;
+  onSelectSampleIndex?: (idx: number | null) => void;
   onPickRoverPointPx?: (px: [number, number]) => void;
   onSelectLandingCandidate?: (candidateId: string) => void;
   onSetPolygonPoints?: (points: Array<[number, number]>, recordHistory?: boolean) => void;
@@ -135,6 +140,10 @@ export default function Regional2DCanvas({
   roverStartPx,
   roverDestPx,
   roverPickTarget,
+  simulationResult,
+  selectedSimCandidateId,
+  selectedSampleIndex,
+  onSelectSampleIndex,
   onPickRoverPointPx,
   onSelectLandingCandidate,
   onSetPolygonPoints,
@@ -467,6 +476,95 @@ export default function Regional2DCanvas({
       }
     }
 
+    // Stage 06D Gaussian Dispersion Ellipses & Touchdown Samples
+    if (simulationResult) {
+      const simCands =
+        simulationResult.candidates.length > 0
+          ? simulationResult.candidates
+          : simulationResult.exploratory_candidates;
+      const activeSim =
+        simCands.find((c) => c.candidate_id === selectedSimCandidateId) ?? simCands[0] ?? null;
+      if (activeSim) {
+        // Draw Gaussian 1-sigma, 95%, and 3-sigma covariance contours
+        for (const cont of activeSim.dispersion_contours) {
+          if (!cont.ring_px || cont.ring_px.length < 3) continue;
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(cont.ring_px[0][0], cont.ring_px[0][1]);
+          for (let i = 1; i < cont.ring_px.length; i++) {
+            ctx.lineTo(cont.ring_px[i][0], cont.ring_px[i][1]);
+          }
+          ctx.closePath();
+          const is95 = cont.contour_id === "95_percent";
+          if (!is95) ctx.setLineDash([4 / view.scale, 3 / view.scale]);
+          ctx.strokeStyle = is95 ? "#42D9F5" : "rgba(146, 117, 255, 0.75)";
+          ctx.lineWidth = (is95 ? 2.0 : 1.1) / view.scale;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Draw representative subset of actual simulated touchdown realizations
+        for (const pt of activeSim.rendered_samples) {
+          if (!pt.px) continue;
+          const [sx, sy] = pt.px;
+          const isSelPt = selectedSampleIndex === pt.sample_index;
+          const rPt = (isSelPt ? 5.5 : 3.0) / view.scale;
+          ctx.save();
+          ctx.beginPath();
+          if (pt.event_category === "H_ONLY") {
+            ctx.moveTo(sx, sy - rPt);
+            ctx.lineTo(sx + rPt, sy + rPt);
+            ctx.lineTo(sx - rPt, sy + rPt);
+            ctx.closePath();
+            ctx.fillStyle = "#E76F51";
+            ctx.fill();
+          } else if (pt.event_category === "U_ONLY") {
+            ctx.moveTo(sx, sy - rPt);
+            ctx.lineTo(sx + rPt, sy);
+            ctx.lineTo(sx, sy + rPt);
+            ctx.lineTo(sx - rPt, sy);
+            ctx.closePath();
+            ctx.fillStyle = "#E9C46A";
+            ctx.fill();
+          } else if (pt.event_category === "BOTH") {
+            ctx.rect(sx - rPt, sy - rPt, rPt * 2, rPt * 2);
+            ctx.fillStyle = "#FF6B6B";
+            ctx.fill();
+          } else {
+            ctx.arc(sx, sy, rPt * 0.8, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(90, 212, 196, 0.85)";
+            ctx.fill();
+          }
+          if (isSelPt) {
+            ctx.strokeStyle = "#FFFFFF";
+            ctx.lineWidth = 1.8 / view.scale;
+            ctx.stroke();
+            if (activeSim.body_polygon_px && activeSim.body_polygon_px.length >= 3) {
+              const [cx0, cy0] = activeSim.center_px;
+              const rad = (-pt.dtheta_deg * Math.PI) / 180;
+              const cr = Math.cos(rad);
+              const sr = Math.sin(rad);
+              ctx.beginPath();
+              activeSim.body_polygon_px.forEach(([bx, by], idxB) => {
+                const dx0 = bx - cx0;
+                const dy0 = by - cy0;
+                const rx = sx + (cr * dx0 - sr * dy0);
+                const ry = sy + (sr * dx0 + cr * dy0);
+                if (idxB === 0) ctx.moveTo(rx, ry);
+                else ctx.lineTo(rx, ry);
+              });
+              ctx.closePath();
+              ctx.setLineDash([3 / view.scale, 2 / view.scale]);
+              ctx.strokeStyle = pt.event_h ? "#FF6B6B" : pt.event_u ? "#E9C46A" : "#FFFFFF";
+              ctx.lineWidth = 1.6 / view.scale;
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+        }
+      }
+    }
+
     // Stage 06C Rover Pathfinder Route & Endpoints
     if (roverResult && roverResult.waypoints_px && roverResult.waypoints_px.length >= 2) {
       const wps = roverResult.waypoints_px;
@@ -522,6 +620,9 @@ export default function Regional2DCanvas({
     roverResult,
     roverStartPx,
     roverDestPx,
+    simulationResult,
+    selectedSimCandidateId,
+    selectedSampleIndex,
   ]);
 
   // Handle Resize cleanly
@@ -639,6 +740,33 @@ export default function Regional2DCanvas({
           if (roverPickTarget && onPickRoverPointPx) {
             onPickRoverPointPx([Math.round(pxX), Math.round(pxY)]);
             return;
+          }
+
+          // Hit-test Stage 06D rendered touchdown points when visible
+          if (simulationResult && onSelectSampleIndex) {
+            const simCands =
+              simulationResult.candidates.length > 0
+                ? simulationResult.candidates
+                : simulationResult.exploratory_candidates;
+            const activeSim =
+              simCands.find((c) => c.candidate_id === selectedSimCandidateId) ?? simCands[0] ?? null;
+            if (activeSim) {
+              const hitR = 6 / view.scale;
+              let bestSample: number | null = null;
+              let bestD = hitR;
+              for (const s of activeSim.rendered_samples) {
+                if (!s.px) continue;
+                const d = Math.hypot(s.px[0] - pxX, s.px[1] - pxY);
+                if (d < bestD) {
+                  bestD = d;
+                  bestSample = s.sample_index;
+                }
+              }
+              if (bestSample !== null) {
+                onSelectSampleIndex(bestSample);
+                return;
+              }
+            }
           }
 
           // Hit-test Stage 06 Landing Candidates if active

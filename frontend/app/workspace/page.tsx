@@ -58,7 +58,10 @@ import {
   useBoulderDetailQuery,
   useBoulderSpatialQuery,
   useCancelJobMutation,
+  useCompareScenariosMutation,
+  useComparisonResultsQuery,
   useCreateExportMutation,
+  useCreateScenarioMutation,
   useDatasetMetadataQuery,
   useDatasetsQuery,
   useEvidenceSummaryQuery,
@@ -81,6 +84,9 @@ import {
   useRestoreRevisionMutation,
   useRevisionsQuery,
   useRoverResultsQuery,
+  useScenariosQuery,
+  useSimulateTouchdownMutation,
+  useSimulationResultsQuery,
   useStartAnalysisMutation,
   useSubmitReviewMutation,
   useTerrainGridQuery,
@@ -176,6 +182,8 @@ function WorkspaceInner() {
     setGuidedDemoStep,
     toggleGuidedDemoPause,
     exitGuidedDemo,
+    selectedSimCandidateId,
+    selectedSampleIndex,
     togglePanel,
     setPanelWidth,
     setActiveRightTab,
@@ -188,6 +196,8 @@ function WorkspaceInner() {
     setRoverStartPx,
     setRoverDestPx,
     setRoverPickTarget,
+    setSelectedSimCandidateId,
+    setSelectedSampleIndex,
     resetWorkspacePreferences,
   } = useWorkspaceStore();
 
@@ -301,6 +311,9 @@ function WorkspaceInner() {
   const missionProfilesQuery = useMissionProfilesQuery();
   const landingResultsQuery = useLandingResultsQuery(activeAnalysisId, isCompleted);
   const roverResultsQuery = useRoverResultsQuery(activeAnalysisId, isCompleted);
+  const simulationResultsQuery = useSimulationResultsQuery(activeAnalysisId, isCompleted);
+  const scenariosQuery = useScenariosQuery(activeAnalysisId, isCompleted);
+  const comparisonResultsQuery = useComparisonResultsQuery(activeAnalysisId, isCompleted);
   const jobStatusQuery = useJobStatusQuery(activeJobId, Boolean(activeJobId));
   const isJobTerminal = ["COMPLETED", "SUCCEEDED", "FAILED", "CANCELLED"].includes(
     jobStatusQuery.data?.status ?? ""
@@ -319,6 +332,9 @@ function WorkspaceInner() {
       void exportsQuery.refetch();
       void landingResultsQuery.refetch();
       void roverResultsQuery.refetch();
+      void simulationResultsQuery.refetch();
+      void scenariosQuery.refetch();
+      void comparisonResultsQuery.refetch();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobStatusQuery.data?.status, jobStatusQuery.data?.updated_utc]);
@@ -341,6 +357,9 @@ function WorkspaceInner() {
   const missionAssessMut = useMissionAssessMutation(activeAnalysisId);
   const optimizeLandingMut = useOptimizeLandingMutation(activeAnalysisId);
   const planRoverMut = usePlanRoverMutation(activeAnalysisId);
+  const simulateMut = useSimulateTouchdownMutation(activeAnalysisId);
+  const createScenarioMut = useCreateScenarioMutation(activeAnalysisId);
+  const compareMut = useCompareScenariosMutation(activeAnalysisId);
   const pointInspectMut = usePointInspectMutation(activeAnalysisId);
   const cancelJobMut = useCancelJobMutation();
   const submitReviewMut = useSubmitReviewMutation(activeAnalysisId);
@@ -1325,6 +1344,8 @@ function WorkspaceInner() {
               landingResult={landingResultsQuery.data?.latest ?? null}
               selectedCandidateId={selectedCandidateId}
               roverResult={roverResultsQuery.data?.latest ?? null}
+              simulationResult={simulationResultsQuery.data?.latest ?? null}
+              selectedSimCandidateId={selectedSimCandidateId}
               onSelectBoulder={(bid) => selectBoulder(bid)}
               onSelectCell={handleSelectCell}
             />
@@ -1349,6 +1370,10 @@ function WorkspaceInner() {
               roverStartPx={roverStartPx}
               roverDestPx={roverDestPx}
               roverPickTarget={roverPickTarget}
+              simulationResult={simulationResultsQuery.data?.latest ?? null}
+              selectedSimCandidateId={selectedSimCandidateId}
+              selectedSampleIndex={selectedSampleIndex}
+              onSelectSampleIndex={setSelectedSampleIndex}
               onPickRoverPointPx={(px) => {
                 if (roverPickTarget === "start") setRoverStartPx(px);
                 else if (roverPickTarget === "destination") setRoverDestPx(px);
@@ -1590,6 +1615,44 @@ function WorkspaceInner() {
                   }
                   onUpdateCompatDraft={updateMissionDraft}
                   onAssessCompat={(req) => missionAssessMut.mutate(req)}
+                  simulationResult={simulationResultsQuery.data?.latest ?? null}
+                  selectedSimCandidateId={selectedSimCandidateId}
+                  onSelectSimCandidateId={setSelectedSimCandidateId}
+                  selectedSampleIndex={selectedSampleIndex}
+                  onSelectSampleIndex={setSelectedSampleIndex}
+                  isSubmittingSimulation={simulateMut.isPending}
+                  simulationError={
+                    simulateMut.error instanceof LunarisApiError
+                      ? simulateMut.error.detail
+                      : simulateMut.error?.message
+                  }
+                  onRunSimulation={(payload) =>
+                    simulateMut.mutate(payload, {
+                      onSuccess: (res) => {
+                        setActiveJobId(res.job_id);
+                      },
+                    })
+                  }
+                  scenarios={scenariosQuery.data?.scenarios ?? []}
+                  comparisonResult={comparisonResultsQuery.data?.latest ?? null}
+                  isCreatingScenario={createScenarioMut.isPending}
+                  isSubmittingComparison={compareMut.isPending}
+                  comparisonError={
+                    compareMut.error instanceof LunarisApiError
+                      ? compareMut.error.detail
+                      : compareMut.error?.message ??
+                        (createScenarioMut.error instanceof LunarisApiError
+                          ? createScenarioMut.error.detail
+                          : createScenarioMut.error?.message)
+                  }
+                  onCreateScenario={(payload) => createScenarioMut.mutate(payload)}
+                  onRunComparison={(payload) =>
+                    compareMut.mutate(payload, {
+                      onSuccess: (res) => {
+                        setActiveJobId(res.job_id);
+                      },
+                    })
+                  }
                   theme={theme}
                 />
               )}

@@ -97,16 +97,70 @@ class RoverRouteRequest(BaseModel):
 class MissionJobAcceptedResponse(BaseModel):
     analysis_id: str
     job_id: str
-    mission_kind: Literal["LANDING", "ROVER"]
+    mission_kind: Literal["LANDING", "ROVER", "SIMULATION", "COMPARISON"]
     status: str
     job_url: str
     results_url: str
 
 
+class TouchdownDistributionInput(BaseModel):
+    distribution_id: str = Field("illustrative_bivariate_gaussian_2m", min_length=1, max_length=64)
+    mean_x_m: float = Field(0.0, ge=-50.0, le=50.0)
+    mean_y_m: float = Field(0.0, ge=-50.0, le=50.0)
+    sigma_x_m: float = Field(2.0, ge=0.0, le=25.0)
+    sigma_y_m: float = Field(2.0, ge=0.0, le=25.0)
+    rho_xy: float = Field(0.0, ge=-0.9999, le=0.9999)
+    orientation_sigma_deg: float = Field(0.0, ge=0.0, le=180.0)
+    nominal_orientation_deg: float = Field(0.0, ge=0.0, le=360.0)
+    seed: int = Field(42, ge=0, le=2147483647)
+    sampling_method: Literal["monte_carlo", "sobol"] = "monte_carlo"
+    sample_count: int = Field(1000, ge=16, le=20000)
+    sobol_scramble_replicates: int = Field(4, ge=1, le=8)
+
+
+class SimulationRunRequest(BaseModel):
+    profile_id: str | None = "standard_lander_4m"
+    custom_profile: SpacecraftProfileInput | None = None
+    distribution: TouchdownDistributionInput = Field(default_factory=TouchdownDistributionInput)
+    stage_mode: Literal["screening", "finalist", "two_stage"] = "two_stage"
+    screening_mode: Literal["strict_scientific", "exploratory_mapped_only"] = "strict_scientific"
+    screening_sample_count: int | None = Field(None, ge=16, le=20000)
+    finalist_sample_count: int | None = Field(None, ge=16, le=20000)
+    search_settings: LandingSearchSettingsInput = Field(default_factory=LandingSearchSettingsInput)
+    custom_poses_xy_theta: list[list[float]] | None = None
+    include_sensitivity: bool = False
+    force_recompute: bool = False
+
+
+class MissionScenarioCreateRequest(BaseModel):
+    label: str = Field(..., min_length=1, max_length=120)
+    profile_id: str | None = "standard_lander_4m"
+    custom_profile: SpacecraftProfileInput | None = None
+    distribution: TouchdownDistributionInput = Field(default_factory=TouchdownDistributionInput)
+    search_settings: LandingSearchSettingsInput = Field(default_factory=LandingSearchSettingsInput)
+    screening_mode: Literal["strict_scientific", "exploratory_mapped_only"] = "exploratory_mapped_only"
+    stage_mode: Literal["screening", "finalist", "two_stage"] = "two_stage"
+    parent_scenario_id: str | None = None
+    notes: str = Field("", max_length=500)
+
+
+class MissionComparisonRequest(BaseModel):
+    comparison_kind: Literal["paired_baselines", "multi_scenario"] = "paired_baselines"
+    profile_id: str | None = "standard_lander_4m"
+    custom_profile: SpacecraftProfileInput | None = None
+    distribution: TouchdownDistributionInput = Field(default_factory=TouchdownDistributionInput)
+    search_settings: LandingSearchSettingsInput = Field(default_factory=LandingSearchSettingsInput)
+    scenario_ids: list[str] | None = None
+    sample_count: int = Field(1000, ge=16, le=10000)
+    sampling_method: Literal["monte_carlo", "sobol"] = "monte_carlo"
+    seed: int = Field(42, ge=0, le=2147483647)
+    force_recompute: bool = False
+
+
 class MissionResultSummaryItem(BaseModel):
     result_id: str
     analysis_id: str
-    mission_kind: Literal["LANDING", "ROVER"]
+    mission_kind: Literal["LANDING", "ROVER", "SIMULATION", "COMPARISON"]
     profile_id: str
     revision_id: str
     hazard_version: int

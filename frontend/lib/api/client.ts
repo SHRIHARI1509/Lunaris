@@ -25,9 +25,13 @@ import type {
   LandingOptimizationResult,
   LandingOptimizeRequestPayload,
   MissionAssessResponse,
+  MissionComparisonRequestPayload,
+  MissionComparisonResult,
   MissionJobAcceptedResponse,
   MissionRequirementsInput,
   MissionResultsListResponse,
+  MissionScenarioCreatePayload,
+  MissionScenarioRecord,
   ModelCapabilitiesResponse,
   ModelDetailResponse,
   ModelSummaryResponse,
@@ -40,8 +44,10 @@ import type {
   RootInfoResponse,
   RoverRouteRequestPayload,
   RoverRouteResult,
+  SimulationRunRequestPayload,
   TerrainGridResponse,
   TerrainMetadataResponse,
+  TouchdownSimulationResult,
   VisualizationLayerRegistryResponse,
 } from "@/types/lunaris";
 
@@ -603,6 +609,89 @@ export class LunarisApiClient {
   ): Promise<MissionResultsListResponse<RoverRouteResult>> {
     return this.requestJson<MissionResultsListResponse<RoverRouteResult>>(
       `/v1/analyses/${encodeURIComponent(analysisId)}/rover`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  // ---- Stage 06D & 06E Simulation, Scenario & Comparison Endpoints ----
+
+  submitSimulation(
+    analysisId: string,
+    payload: SimulationRunRequestPayload,
+    opts?: ApiRequestOptions
+  ): Promise<MissionJobAcceptedResponse> {
+    return this.requestJson<MissionJobAcceptedResponse>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/simulations`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      opts
+    );
+  }
+
+  listSimulations(
+    analysisId: string,
+    opts?: ApiRequestOptions
+  ): Promise<MissionResultsListResponse<TouchdownSimulationResult>> {
+    return this.requestJson<MissionResultsListResponse<TouchdownSimulationResult>>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/simulations`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  createScenario(
+    analysisId: string,
+    payload: MissionScenarioCreatePayload,
+    opts?: ApiRequestOptions
+  ): Promise<MissionScenarioRecord> {
+    return this.requestJson<MissionScenarioRecord>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/scenarios`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      opts
+    );
+  }
+
+  listScenarios(
+    analysisId: string,
+    opts?: ApiRequestOptions
+  ): Promise<{ analysis_id: string; count: number; scenarios: MissionScenarioRecord[] }> {
+    return this.requestJson<{ analysis_id: string; count: number; scenarios: MissionScenarioRecord[] }>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/scenarios`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  submitComparison(
+    analysisId: string,
+    payload: MissionComparisonRequestPayload,
+    opts?: ApiRequestOptions
+  ): Promise<MissionJobAcceptedResponse> {
+    return this.requestJson<MissionJobAcceptedResponse>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/comparisons`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      opts
+    );
+  }
+
+  listComparisons(
+    analysisId: string,
+    opts?: ApiRequestOptions
+  ): Promise<MissionResultsListResponse<MissionComparisonResult>> {
+    return this.requestJson<MissionResultsListResponse<MissionComparisonResult>>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/comparisons`,
       { method: "GET", isIdempotent: true },
       opts
     );

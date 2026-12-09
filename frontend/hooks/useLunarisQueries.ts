@@ -8,10 +8,13 @@ import type {
   HazardConfigurationInput,
   HazardRecalculateResponse,
   LandingOptimizeRequestPayload,
+  MissionComparisonRequestPayload,
   MissionRequirementsInput,
+  MissionScenarioCreatePayload,
   ReviewSubmissionRequest,
   RevisionRestoreRequest,
   RoverRouteRequestPayload,
+  SimulationRunRequestPayload,
 } from "@/types/lunaris";
 
 export function useHealthQuery() {
@@ -403,6 +406,73 @@ export function usePlanRoverMutation(analysisId: string | null) {
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ["job-status", res.job_id] });
       void qc.invalidateQueries({ queryKey: ["rover-results", res.analysis_id] });
+    },
+  });
+}
+
+// ---- Stage 06D & 06E Simulation, Scenario & Comparison Hooks ----
+
+export function useSimulationResultsQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["simulation-results", analysisId],
+    queryFn: ({ signal }) => lunarisApi.listSimulations(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useScenariosQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["mission-scenarios", analysisId],
+    queryFn: ({ signal }) => lunarisApi.listScenarios(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useComparisonResultsQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["comparison-results", analysisId],
+    queryFn: ({ signal }) => lunarisApi.listComparisons(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useSimulateTouchdownMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: SimulationRunRequestPayload) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.submitSimulation(analysisId, payload);
+    },
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["job-status", res.job_id] });
+      void qc.invalidateQueries({ queryKey: ["simulation-results", res.analysis_id] });
+    },
+  });
+}
+
+export function useCreateScenarioMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: MissionScenarioCreatePayload) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.createScenario(analysisId, payload);
+    },
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["mission-scenarios", res.analysis_id] });
+    },
+  });
+}
+
+export function useCompareScenariosMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: MissionComparisonRequestPayload) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.submitComparison(analysisId, payload);
+    },
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["job-status", res.job_id] });
+      void qc.invalidateQueries({ queryKey: ["comparison-results", res.analysis_id] });
     },
   });
 }

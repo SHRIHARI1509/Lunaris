@@ -137,6 +137,8 @@ export interface WorkspaceState {
   roverStartPx: [number, number] | null;
   roverDestPx: [number, number] | null;
   roverPickTarget: "start" | "destination" | null;
+  selectedSimCandidateId: string | null;
+  selectedSampleIndex: number | null;
 
   // Panel layout, theme & immersion
   theme: AppTheme;
@@ -211,6 +213,8 @@ export interface WorkspaceState {
   setRoverStartPx: (pt: [number, number] | null) => void;
   setRoverDestPx: (pt: [number, number] | null) => void;
   setRoverPickTarget: (target: "start" | "destination" | null) => void;
+  setSelectedSimCandidateId: (id: string | null) => void;
+  setSelectedSampleIndex: (idx: number | null) => void;
   resetWorkspacePreferences: () => void;
 }
 
@@ -289,6 +293,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       roverStartPx: [140, 420],
       roverDestPx: [680, 380],
       roverPickTarget: null,
+      selectedSimCandidateId: null,
+      selectedSampleIndex: null,
 
       theme: "dark",
       reducedMotionPref: "system",
@@ -487,6 +493,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setRoverStartPx: (roverStartPx) => set({ roverStartPx }),
       setRoverDestPx: (roverDestPx) => set({ roverDestPx }),
       setRoverPickTarget: (roverPickTarget) => set({ roverPickTarget }),
+      setSelectedSimCandidateId: (selectedSimCandidateId) => set({ selectedSimCandidateId, selectedSampleIndex: null }),
+      setSelectedSampleIndex: (selectedSampleIndex) => set({ selectedSampleIndex }),
       resetWorkspacePreferences: () =>
         set({
           theme: "dark",

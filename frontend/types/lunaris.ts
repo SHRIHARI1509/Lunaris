@@ -637,7 +637,7 @@ export interface EvidenceDashboardResponse {
   [key: string]: unknown;
 }
 
-export type NavigatorMissionMode = "LANDING" | "FOOTPRINT" | "ROVER";
+export type NavigatorMissionMode = "LANDING" | "FOOTPRINT" | "ROVER" | "SIMULATION" | "COMPARE";
 
 export interface LandingFootSpec {
   foot_id: string;
@@ -879,7 +879,7 @@ export interface RoverRouteResult {
 export interface MissionJobAcceptedResponse {
   analysis_id: string;
   job_id: string;
-  mission_kind: "LANDING" | "ROVER";
+  mission_kind: "LANDING" | "ROVER" | "SIMULATION" | "COMPARISON";
   status: string;
   job_url: string;
   results_url: string;
@@ -887,7 +887,8 @@ export interface MissionJobAcceptedResponse {
 
 export interface MissionResultsListResponse<T> {
   analysis_id: string;
-  mission_kind: "LANDING" | "ROVER";
+  mission_kind?: "LANDING" | "ROVER";
+  result_kind?: "SIMULATION" | "COMPARISON";
   count: number;
   results: Array<{
     result_id: string;
@@ -898,4 +899,262 @@ export interface MissionResultsListResponse<T> {
     summary: Record<string, unknown>;
   }>;
   latest: T | null;
+}
+
+// ---- Stage 06D & 06E Simulation & Comparison Types ----
+
+export interface TouchdownDistributionSpec {
+  distribution_id: string;
+  mean_x_m: number;
+  mean_y_m: number;
+  sigma_x_m: number;
+  sigma_y_m: number;
+  rho_xy: number;
+  orientation_sigma_deg: number;
+  nominal_orientation_deg: number;
+  seed: number;
+  sampling_method: "monte_carlo" | "sobol";
+  sample_count: number;
+  sobol_scramble_replicates: number;
+  covariance_matrix_m2?: number[][];
+  assumption_disclaimer?: string;
+}
+
+export interface WilsonInterval {
+  estimate: number;
+  lower: number;
+  upper: number;
+  confidence_level: number;
+  event_count: number;
+  sample_count: number;
+  method: string;
+  scope_note: string;
+}
+
+export interface SobolScrambleVariability {
+  replicate_count: number;
+  sample_count_per_replicate: number;
+  mean_estimate: number;
+  std_dev: number;
+  min_estimate: number;
+  max_estimate: number;
+  note: string;
+}
+
+export interface ClearanceQuantiles {
+  min_m: number;
+  p05_m: number;
+  median_m: number;
+  p95_m: number;
+  max_m: number;
+  collision_frequency: number;
+  definition: string;
+  zero_clearance_note: string;
+}
+
+export interface ExposureMetricsSummary {
+  sample_count: number;
+  h_count: number;
+  u_count: number;
+  h_only_count: number;
+  u_only_count: number;
+  h_and_u_count: number;
+  neither_count: number;
+  h_or_u_count: number;
+  p_h: number;
+  p_u: number;
+  p_h_and_u: number;
+  p_h_or_u: number;
+  complement_neither_fraction: number;
+  complement_label: string;
+  slope_violation_count: number;
+  roughness_violation_count: number;
+  cause_counts: Record<string, number>;
+  intervals_applicable: boolean;
+  intervals: Record<string, WilsonInterval> | null;
+  sobol_variability: Record<string, SobolScrambleVariability> | null;
+  clearance_quantiles: ClearanceQuantiles;
+}
+
+export interface TouchdownSamplePoint {
+  sample_index: number;
+  dx_m: number;
+  dy_m: number;
+  dtheta_deg: number;
+  x_m: number;
+  y_m: number;
+  theta_deg: number;
+  px: [number, number] | null;
+  event_h: boolean;
+  event_u: boolean;
+  event_category: "NEITHER" | "H_ONLY" | "U_ONLY" | "BOTH";
+  nominal_clearance_m: number;
+  cause_flags: string[];
+}
+
+export interface DispersionContourRecord {
+  contour_id: string;
+  label: string;
+  scale_factor: number;
+  semi_major_m: number;
+  semi_minor_m: number;
+  orientation_deg: number;
+  center_projected_m: [number, number];
+  ring_projected_m: Array<[number, number]>;
+  ring_px: Array<[number, number]>;
+  contour_disclaimer: string;
+}
+
+export interface CandidateSimulationRecord {
+  candidate_id: string;
+  risk_rank: number | null;
+  pareto_optimal: boolean;
+  screening_classification: string;
+  x_m: number;
+  y_m: number;
+  theta_deg: number;
+  center_px: [number, number];
+  center_lunar_lon_lat_deg: [number, number] | null;
+  body_polygon_px: Array<[number, number]>;
+  foot_polygons_px: Array<Array<[number, number]>>;
+  buffered_polygon_px: Array<[number, number]>;
+  nominal_evaluation: CandidateConstraintEvaluation;
+  exposure: ExposureMetricsSummary;
+  dispersion_contours: DispersionContourRecord[];
+  full_sample_count: number;
+  rendered_sample_count: number;
+  rendered_samples: TouchdownSamplePoint[];
+  convergence_trace: Array<Record<string, unknown>>;
+  explanation: string;
+}
+
+export interface TouchdownSimulationResult {
+  result_id: string;
+  analysis_id: string | null;
+  revision_id: string;
+  hazard_version: number;
+  simulation_cache_key: string;
+  cache_hit: boolean;
+  ai_inference_reexecuted: boolean;
+  profile: Record<string, unknown>;
+  distribution: TouchdownDistributionSpec;
+  stage_mode: "screening" | "finalist" | "two_stage";
+  screening_sample_count: number;
+  finalist_sample_count: number;
+  sample_metadata: Record<string, unknown>;
+  finalist_sample_metadata: Record<string, unknown> | null;
+  screening_mode: "strict_scientific" | "exploratory_mapped_only";
+  outcome_status: string;
+  gate_assessment: LandingGateAssessment;
+  candidates: CandidateSimulationRecord[];
+  exploratory_candidates: CandidateSimulationRecord[];
+  pareto_frontier_ids: string[];
+  sensitivity_runs: Array<Record<string, unknown>>;
+  runtime_ms: number;
+  diagnostics: Record<string, unknown>;
+  scientific_limitations: string[];
+  is_flight_certified: boolean;
+  created_utc: string;
+  result_sha256?: string;
+}
+
+export interface SimulationRunRequestPayload {
+  profile_id?: string | null;
+  custom_profile?: Record<string, unknown> | null;
+  distribution: Partial<TouchdownDistributionSpec>;
+  stage_mode: "screening" | "finalist" | "two_stage";
+  screening_mode: "strict_scientific" | "exploratory_mapped_only";
+  screening_sample_count?: number;
+  finalist_sample_count?: number;
+  search_settings?: LandingOptimizeRequestPayload["search_settings"];
+  include_sensitivity?: boolean;
+  force_recompute?: boolean;
+}
+
+export interface MissionScenarioRecord {
+  scenario_id: string;
+  label: string;
+  dataset_id: string | null;
+  analysis_id: string | null;
+  revision_id: string;
+  hazard_version: number;
+  scenario_digest: string;
+  parent_scenario_id: string | null;
+  profile: Record<string, unknown>;
+  distribution: Record<string, unknown>;
+  screening_mode: string;
+  stage_mode: string;
+  notes: string;
+  scientific_limitations: string[];
+  created_utc: string;
+}
+
+export interface MissionScenarioCreatePayload {
+  label: string;
+  profile_id?: string | null;
+  custom_profile?: Record<string, unknown> | null;
+  distribution: Partial<TouchdownDistributionSpec>;
+  search_settings?: LandingOptimizeRequestPayload["search_settings"];
+  screening_mode: "strict_scientific" | "exploratory_mapped_only";
+  stage_mode: "screening" | "finalist" | "two_stage";
+  parent_scenario_id?: string | null;
+  notes?: string;
+}
+
+export interface BaselineMethodOutcome {
+  method_id: string;
+  method_label: string;
+  candidate_domain_size: number;
+  positions_examined: number;
+  poses_examined: number;
+  nominal_accepted_positions: number;
+  nominal_retained_fraction: number;
+  retained_area_m2: number | null;
+  abstained: boolean;
+  abstention_reason: string | null;
+  selected_pose_xy_theta: [number, number, number] | null;
+  selected_pose_px: [number, number] | null;
+  exact_nominal_violation: boolean | null;
+  false_acceptance_against_mapped: number;
+  independent_false_low_hazard_rate: number | null;
+  independent_reference_note: string;
+  p_h: number | null;
+  p_u: number | null;
+  p_h_or_u: number | null;
+  p_h_and_u: number | null;
+  exposure_summary: ExposureMetricsSummary | null;
+  search_runtime_ms: number;
+  method_disclosures: string[];
+}
+
+export interface MissionComparisonResult {
+  result_id: string;
+  comparison_kind: "paired_baselines" | "multi_scenario";
+  analysis_id: string;
+  revision_id: string;
+  comparison_cache_key: string;
+  cache_hit: boolean;
+  ai_inference_reexecuted: boolean;
+  evidence_compatible?: boolean;
+  compatibility_warnings?: string[];
+  baseline_outcomes?: BaselineMethodOutcome[];
+  scenario_entries?: Array<Record<string, unknown>>;
+  paired_differences: Array<Record<string, unknown>>;
+  scientific_limitations: string[];
+  runtime_ms: number;
+  created_utc: string;
+  result_sha256?: string;
+}
+
+export interface MissionComparisonRequestPayload {
+  comparison_kind: "paired_baselines" | "multi_scenario";
+  profile_id?: string | null;
+  custom_profile?: Record<string, unknown> | null;
+  distribution?: Partial<TouchdownDistributionSpec>;
+  search_settings?: LandingOptimizeRequestPayload["search_settings"];
+  scenario_ids?: string[] | null;
+  sample_count?: number;
+  sampling_method?: "monte_carlo" | "sobol";
+  seed?: number;
+  force_recompute?: boolean;
 }

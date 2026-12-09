@@ -289,10 +289,23 @@ export interface MissionAssessResponse {
   processing_duration_ms: number;
 }
 
+export interface MissionComparisonRequest {
+  comparison_kind?: "paired_baselines" | "multi_scenario";
+  profile_id?: string | null;
+  custom_profile?: SpacecraftProfileInput | null;
+  distribution?: TouchdownDistributionInput;
+  search_settings?: LandingSearchSettingsInput;
+  scenario_ids?: Array<string> | null;
+  sample_count?: number;
+  sampling_method?: "monte_carlo" | "sobol";
+  seed?: number;
+  force_recompute?: boolean;
+}
+
 export interface MissionJobAcceptedResponse {
   analysis_id: string;
   job_id: string;
-  mission_kind: "LANDING" | "ROVER";
+  mission_kind: "LANDING" | "ROVER" | "SIMULATION" | "COMPARISON";
   status: string;
   job_url: string;
   results_url: string;
@@ -314,6 +327,18 @@ export interface MissionRequirementsInput {
   max_acceptable_diameter_uncertainty_m?: number | null;
   require_g1_validated_detector?: boolean;
   is_illustrative_profile?: boolean;
+}
+
+export interface MissionScenarioCreateRequest {
+  label: string;
+  profile_id?: string | null;
+  custom_profile?: SpacecraftProfileInput | null;
+  distribution?: TouchdownDistributionInput;
+  search_settings?: LandingSearchSettingsInput;
+  screening_mode?: "strict_scientific" | "exploratory_mapped_only";
+  stage_mode?: "screening" | "finalist" | "two_stage";
+  parent_scenario_id?: string | null;
+  notes?: string;
 }
 
 export interface ModelCapabilitiesResponse {
@@ -461,6 +486,20 @@ export interface RoverRouteRequest {
   force_recompute?: boolean;
 }
 
+export interface SimulationRunRequest {
+  profile_id?: string | null;
+  custom_profile?: SpacecraftProfileInput | null;
+  distribution?: TouchdownDistributionInput;
+  stage_mode?: "screening" | "finalist" | "two_stage";
+  screening_mode?: "strict_scientific" | "exploratory_mapped_only";
+  screening_sample_count?: number | null;
+  finalist_sample_count?: number | null;
+  search_settings?: LandingSearchSettingsInput;
+  custom_poses_xy_theta?: Array<Array<number>> | null;
+  include_sensitivity?: boolean;
+  force_recompute?: boolean;
+}
+
 export interface SpacecraftProfileInput {
   profile_id?: string;
   display_name?: string;
@@ -487,6 +526,21 @@ export interface SpacecraftProfileInput {
 export interface SubsystemReadiness {
   available: boolean;
   detail: string;
+}
+
+export interface TouchdownDistributionInput {
+  distribution_id?: string;
+  mean_x_m?: number;
+  mean_y_m?: number;
+  sigma_x_m?: number;
+  sigma_y_m?: number;
+  rho_xy?: number;
+  orientation_sigma_deg?: number;
+  nominal_orientation_deg?: number;
+  seed?: number;
+  sampling_method?: "monte_carlo" | "sobol";
+  sample_count?: number;
+  sobol_scramble_replicates?: number;
 }
 
 export interface ValidationError {

@@ -2165,6 +2165,432 @@
         }
       }
     },
+    "/v1/analyses/{analysis_id}/simulations": {
+      "post": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Submit Simulation",
+        "operationId": "submit_simulation_v1_analyses__analysis_id__simulations_post",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulationRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionJobAcceptedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "List Simulations",
+        "operationId": "list_simulations_v1_analyses__analysis_id__simulations_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Simulations V1 Analyses  Analysis Id  Simulations Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/simulations/{result_id}": {
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Get Simulation Detail",
+        "operationId": "get_simulation_detail_v1_analyses__analysis_id__simulations__result_id__get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Simulation Detail V1 Analyses  Analysis Id  Simulations  Result Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/scenarios": {
+      "post": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Create Scenario",
+        "operationId": "create_scenario_v1_analyses__analysis_id__scenarios_post",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MissionScenarioCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Scenario V1 Analyses  Analysis Id  Scenarios Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "List Scenarios",
+        "operationId": "list_scenarios_v1_analyses__analysis_id__scenarios_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Scenarios V1 Analyses  Analysis Id  Scenarios Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/comparisons": {
+      "post": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Submit Comparison",
+        "operationId": "submit_comparison_v1_analyses__analysis_id__comparisons_post",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MissionComparisonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionJobAcceptedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "List Comparisons",
+        "operationId": "list_comparisons_v1_analyses__analysis_id__comparisons_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Comparisons V1 Analyses  Analysis Id  Comparisons Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/comparisons/{result_id}": {
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Get Comparison Detail",
+        "operationId": "get_comparison_detail_v1_analyses__analysis_id__comparisons__result_id__get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Comparison Detail V1 Analyses  Analysis Id  Comparisons  Result Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/analyses/{analysis_id}/revisions": {
       "get": {
         "tags": [
@@ -5237,6 +5663,91 @@
         ],
         "title": "MissionAssessResponse"
       },
+      "MissionComparisonRequest": {
+        "properties": {
+          "comparison_kind": {
+            "type": "string",
+            "enum": [
+              "paired_baselines",
+              "multi_scenario"
+            ],
+            "title": "Comparison Kind",
+            "default": "paired_baselines"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id",
+            "default": "standard_lander_4m"
+          },
+          "custom_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpacecraftProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distribution": {
+            "$ref": "#/components/schemas/TouchdownDistributionInput"
+          },
+          "search_settings": {
+            "$ref": "#/components/schemas/LandingSearchSettingsInput"
+          },
+          "scenario_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario Ids"
+          },
+          "sample_count": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 16.0,
+            "title": "Sample Count",
+            "default": 1000
+          },
+          "sampling_method": {
+            "type": "string",
+            "enum": [
+              "monte_carlo",
+              "sobol"
+            ],
+            "title": "Sampling Method",
+            "default": "monte_carlo"
+          },
+          "seed": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "default": 42
+          },
+          "force_recompute": {
+            "type": "boolean",
+            "title": "Force Recompute",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "MissionComparisonRequest"
+      },
       "MissionJobAcceptedResponse": {
         "properties": {
           "analysis_id": {
@@ -5251,7 +5762,9 @@
             "type": "string",
             "enum": [
               "LANDING",
-              "ROVER"
+              "ROVER",
+              "SIMULATION",
+              "COMPARISON"
             ],
             "title": "Mission Kind"
           },
@@ -5395,6 +5908,85 @@
         "additionalProperties": false,
         "type": "object",
         "title": "MissionRequirementsInput"
+      },
+      "MissionScenarioCreateRequest": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id",
+            "default": "standard_lander_4m"
+          },
+          "custom_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpacecraftProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distribution": {
+            "$ref": "#/components/schemas/TouchdownDistributionInput"
+          },
+          "search_settings": {
+            "$ref": "#/components/schemas/LandingSearchSettingsInput"
+          },
+          "screening_mode": {
+            "type": "string",
+            "enum": [
+              "strict_scientific",
+              "exploratory_mapped_only"
+            ],
+            "title": "Screening Mode",
+            "default": "exploratory_mapped_only"
+          },
+          "stage_mode": {
+            "type": "string",
+            "enum": [
+              "screening",
+              "finalist",
+              "two_stage"
+            ],
+            "title": "Stage Mode",
+            "default": "two_stage"
+          },
+          "parent_scenario_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Scenario Id"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Notes",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "title": "MissionScenarioCreateRequest"
       },
       "ModelCapabilitiesResponse": {
         "properties": {
@@ -6201,6 +6793,112 @@
         ],
         "title": "RoverRouteRequest"
       },
+      "SimulationRunRequest": {
+        "properties": {
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id",
+            "default": "standard_lander_4m"
+          },
+          "custom_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpacecraftProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distribution": {
+            "$ref": "#/components/schemas/TouchdownDistributionInput"
+          },
+          "stage_mode": {
+            "type": "string",
+            "enum": [
+              "screening",
+              "finalist",
+              "two_stage"
+            ],
+            "title": "Stage Mode",
+            "default": "two_stage"
+          },
+          "screening_mode": {
+            "type": "string",
+            "enum": [
+              "strict_scientific",
+              "exploratory_mapped_only"
+            ],
+            "title": "Screening Mode",
+            "default": "strict_scientific"
+          },
+          "screening_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 20000.0,
+                "minimum": 16.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screening Sample Count"
+          },
+          "finalist_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 20000.0,
+                "minimum": 16.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finalist Sample Count"
+          },
+          "search_settings": {
+            "$ref": "#/components/schemas/LandingSearchSettingsInput"
+          },
+          "custom_poses_xy_theta": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Poses Xy Theta"
+          },
+          "include_sensitivity": {
+            "type": "boolean",
+            "title": "Include Sensitivity",
+            "default": false
+          },
+          "force_recompute": {
+            "type": "boolean",
+            "title": "Force Recompute",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "SimulationRunRequest"
+      },
       "SpacecraftProfileInput": {
         "properties": {
           "profile_id": {
@@ -6383,6 +7081,98 @@
           "detail"
         ],
         "title": "SubsystemReadiness"
+      },
+      "TouchdownDistributionInput": {
+        "properties": {
+          "distribution_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Distribution Id",
+            "default": "illustrative_bivariate_gaussian_2m"
+          },
+          "mean_x_m": {
+            "type": "number",
+            "maximum": 50.0,
+            "minimum": -50.0,
+            "title": "Mean X M",
+            "default": 0.0
+          },
+          "mean_y_m": {
+            "type": "number",
+            "maximum": 50.0,
+            "minimum": -50.0,
+            "title": "Mean Y M",
+            "default": 0.0
+          },
+          "sigma_x_m": {
+            "type": "number",
+            "maximum": 25.0,
+            "minimum": 0.0,
+            "title": "Sigma X M",
+            "default": 2.0
+          },
+          "sigma_y_m": {
+            "type": "number",
+            "maximum": 25.0,
+            "minimum": 0.0,
+            "title": "Sigma Y M",
+            "default": 2.0
+          },
+          "rho_xy": {
+            "type": "number",
+            "maximum": 0.9999,
+            "minimum": -0.9999,
+            "title": "Rho Xy",
+            "default": 0.0
+          },
+          "orientation_sigma_deg": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "title": "Orientation Sigma Deg",
+            "default": 0.0
+          },
+          "nominal_orientation_deg": {
+            "type": "number",
+            "maximum": 360.0,
+            "minimum": 0.0,
+            "title": "Nominal Orientation Deg",
+            "default": 0.0
+          },
+          "seed": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "default": 42
+          },
+          "sampling_method": {
+            "type": "string",
+            "enum": [
+              "monte_carlo",
+              "sobol"
+            ],
+            "title": "Sampling Method",
+            "default": "monte_carlo"
+          },
+          "sample_count": {
+            "type": "integer",
+            "maximum": 20000.0,
+            "minimum": 16.0,
+            "title": "Sample Count",
+            "default": 1000
+          },
+          "sobol_scramble_replicates": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Sobol Scramble Replicates",
+            "default": 4
+          }
+        },
+        "type": "object",
+        "title": "TouchdownDistributionInput"
       },
       "ValidationError": {
         "properties": {

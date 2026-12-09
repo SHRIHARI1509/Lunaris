@@ -26,6 +26,30 @@ from science.mission import (
     get_builtin_mission_profile,
     list_builtin_mission_profiles,
 )
+from science.mission.comparison import MissionComparisonEngine, MissionScenarioRecord, build_scenario_record
+from science.mission.evidence import assemble_mission_evidence_from_session
+from science.mission.simulation import TouchdownDistributionSpec, TouchdownSimulationEngine
+
+
+def resolve_distribution_spec(payload: dict[str, Any]) -> TouchdownDistributionSpec:
+    d_raw = payload.get("distribution") or {}
+    try:
+        return TouchdownDistributionSpec(
+            distribution_id=str(d_raw.get("distribution_id", "illustrative_bivariate_gaussian_2m")),
+            mean_x_m=float(d_raw.get("mean_x_m", 0.0)),
+            mean_y_m=float(d_raw.get("mean_y_m", 0.0)),
+            sigma_x_m=float(d_raw.get("sigma_x_m", 2.0)),
+            sigma_y_m=float(d_raw.get("sigma_y_m", 2.0)),
+            rho_xy=float(d_raw.get("rho_xy", 0.0)),
+            orientation_sigma_deg=float(d_raw.get("orientation_sigma_deg", 0.0)),
+            nominal_orientation_deg=float(d_raw.get("nominal_orientation_deg", 0.0)),
+            seed=int(d_raw.get("seed", 42)),
+            sampling_method=d_raw.get("sampling_method", "monte_carlo"),
+            sample_count=int(d_raw.get("sample_count", 1000)),
+            sobol_scramble_replicates=int(d_raw.get("sobol_scramble_replicates", 4)),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def resolve_spacecraft_profile(payload: dict[str, Any]) -> SpacecraftProfile:
@@ -168,6 +192,8 @@ class MissionService:
         self._artifacts = artifact_service
         self.landing_engine = LandingMissionEngine()
         self.rover_engine = RoverPathfinderEngine()
+        self.simulation_engine = TouchdownSimulationEngine()
+        self.comparison_engine = MissionComparisonEngine(sim_engine=self.simulation_engine)
 
     def list_profiles(self) -> list[dict[str, Any]]:
         return list_builtin_mission_profiles()
@@ -364,6 +390,211 @@ class MissionService:
         data = self._science._storage.read_bytes(row["payload_storage_key"])
         if hashlib.sha256(data).hexdigest() != row["result_sha256"]:
             raise HTTPException(status_code=500, detail="Stored mission result failed SHA-256 integrity verification.")
+        payload = json.loads(data.decode("utf-8"))
+        payload["result_sha256"] = row["result_sha256"]
+        payload["job_id"] = row["job_id"]
+        return payload
+
+    def submit_simulation_job(self, analysis_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        self._require_completed_analysis(analysis_id)
+        resolve_spacecraft_profile(payload)
+        dist = resolve_distribution_spec(payload)
+        for ov_k in ("screening_sample_count", "finalist_sample_count"):
+            ov_v = payload.get(ov_k)
+            if ov_v is not None and dist.sampling_method == "sobol" and (int(ov_v) & (int(ov_v) - 1)) != 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Sobol sampling requires exact power-of-two {ov_k} (got {ov_v}).",
+                )
+        s_raw = payload.get("search_settings") or {}
+        CandidateSearchConfig(
+            position_step_m=float(s_raw.get("position_step_m", 2.0)),
+            orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
+            refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
+            refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
+            top_k=int(s_raw.get("top_k", 5)),
+            min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
+            max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
+        )
+        job, _ = self._jobs.enqueue_job(
+            analysis_id=analysis_id,
+            job_type="SIMULATE_TOUCHDOWN",
+            payload=payload,
+        )
+        return {
+            "analysis_id": analysis_id,
+            "job_id": job["job_id"],
+            "mission_kind": "SIMULATION",
+            "status": job["status"],
+            "job_url": f"/v1/jobs/{job['job_id']}",
+            "results_url": f"/v1/analyses/{analysis_id}/simulations",
+        }
+
+    def create_scenario(self, analysis_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        row = self._require_completed_analysis(analysis_id)
+        profile = resolve_spacecraft_profile(payload)
+        dist = resolve_distribution_spec(payload)
+        s_raw = payload.get("search_settings") or {}
+        srch = CandidateSearchConfig(
+            position_step_m=float(s_raw.get("position_step_m", 2.0)),
+            orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
+            refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
+            refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
+            top_k=int(s_raw.get("top_k", 5)),
+            min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
+            max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
+        )
+        session = self._science.ensure_session_loaded(analysis_id)
+        ev = assemble_mission_evidence_from_session(session, min_hazardous_obstacle_m=profile.min_hazardous_obstacle_m)
+        rec = build_scenario_record(
+            label=str(payload["label"]),
+            dataset_id=str(row.get("dataset_id") or ""),
+            evidence=ev,
+            profile=profile,
+            distribution=dist,
+            search_cfg=srch,
+            screening_mode=payload.get("screening_mode", "exploratory_mapped_only"),
+            stage_mode=payload.get("stage_mode", "two_stage"),
+            parent_scenario_id=payload.get("parent_scenario_id"),
+            notes=str(payload.get("notes", "")),
+        )
+        rec_dict = rec.to_dict()
+        rec_dict["project_id"] = str(row.get("project_id") or "proj_local_demo")
+        rec_dict["owner_user_id"] = str(row.get("owner_user_id") or "local_demo")
+        self._missions.save_scenario(rec_dict)
+        return rec_dict
+
+    def list_scenarios(self, analysis_id: str, limit: int = 50) -> dict[str, Any]:
+        self._require_completed_analysis(analysis_id)
+        rows = self._missions.list_scenarios(analysis_id, limit=limit)
+        return {"analysis_id": analysis_id, "count": len(rows), "scenarios": rows}
+
+    def submit_comparison_job(self, analysis_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        self._require_completed_analysis(analysis_id)
+        kind = payload.get("comparison_kind", "paired_baselines")
+        if kind == "paired_baselines":
+            resolve_spacecraft_profile(payload)
+            resolve_distribution_spec(payload)
+        else:
+            s_ids = payload.get("scenario_ids") or []
+            if len(s_ids) < 2:
+                raise HTTPException(
+                    status_code=400,
+                    detail="multi_scenario comparison requires at least 2 saved scenario_ids.",
+                )
+            for sid in s_ids:
+                if self._missions.get_scenario(analysis_id, str(sid)) is None:
+                    raise HTTPException(status_code=404, detail=f"Unknown scenario_id '{sid}' for analysis.")
+            n = int(payload.get("sample_count", 1000))
+            if payload.get("sampling_method") == "sobol" and (n & (n - 1)) != 0:
+                raise HTTPException(status_code=400, detail=f"Sobol sampling requires power-of-two sample_count, got {n}.")
+        job, _ = self._jobs.enqueue_job(
+            analysis_id=analysis_id,
+            job_type="COMPARE_MISSION_SCENARIOS",
+            payload=payload,
+        )
+        return {
+            "analysis_id": analysis_id,
+            "job_id": job["job_id"],
+            "mission_kind": "COMPARISON",
+            "status": job["status"],
+            "job_url": f"/v1/jobs/{job['job_id']}",
+            "results_url": f"/v1/analyses/{analysis_id}/comparisons",
+        }
+
+    def persist_sim_or_cmp_result(
+        self,
+        *,
+        analysis_id: str,
+        result_kind: str,
+        profile_id: str,
+        job_id: str | None,
+        result_dict: dict[str, Any],
+    ) -> dict[str, Any]:
+        row = self._require_completed_analysis(analysis_id)
+        rid = str(result_dict["result_id"])
+        rev_id = str(result_dict["revision_id"])
+        hver = int(result_dict.get("hazard_version") or row.get("hazard_version") or 1)
+        raw_bytes = dump_strict_json(result_dict).encode("utf-8")
+        digest = hashlib.sha256(raw_bytes).hexdigest()
+        kind_name = "mission_simulation" if result_kind == "SIMULATION" else "mission_comparison"
+        rel_name = f"mission/{rid}_{kind_name}.json"
+        art = self._artifacts.publish_bytes_artifact(
+            analysis_id=analysis_id,
+            revision_id=rev_id,
+            hazard_version=hver,
+            kind=kind_name,
+            relative_name=rel_name,
+            data=raw_bytes,
+            media_type="application/json",
+        )
+        if result_kind == "SIMULATION":
+            summary = {
+                "outcome_status": result_dict["outcome_status"],
+                "screening_mode": result_dict["screening_mode"],
+                "stage_mode": result_dict["stage_mode"],
+                "sampling_method": result_dict["distribution"]["sampling_method"],
+                "screening_sample_count": result_dict["screening_sample_count"],
+                "finalist_sample_count": result_dict["finalist_sample_count"],
+                "candidate_count": len(result_dict.get("candidates") or []) + len(result_dict.get("exploratory_candidates") or []),
+                "runtime_ms": result_dict.get("runtime_ms", 0.0),
+                "artifact_id": art["artifact_id"],
+            }
+            cache_key = str(result_dict["simulation_cache_key"])
+            status_val = str(result_dict["outcome_status"])
+        else:
+            summary = {
+                "comparison_kind": result_dict["comparison_kind"],
+                "runtime_ms": result_dict.get("runtime_ms", 0.0),
+                "artifact_id": art["artifact_id"],
+            }
+            cache_key = str(result_dict["comparison_cache_key"])
+            status_val = "COMPLETED"
+
+        art_row = self._artifacts._repo.get(art["artifact_id"]) or {}
+        storage_key = str(art_row.get("storage_key") or f"analyses/{analysis_id}/{rev_id}/h{hver}/{rel_name}")
+        self._missions.save_sim_result(
+            {
+                "result_id": rid,
+                "analysis_id": analysis_id,
+                "project_id": str(row.get("project_id") or "proj_local_demo"),
+                "owner_user_id": str(row.get("owner_user_id") or "local_demo"),
+                "result_kind": result_kind,
+                "profile_id": profile_id,
+                "revision_id": rev_id,
+                "hazard_version": hver,
+                "cache_key": cache_key,
+                "status": status_val,
+                "job_id": job_id,
+                "summary": summary,
+                "payload_storage_key": storage_key,
+                "result_sha256": digest,
+                "created_utc": result_dict.get("created_utc"),
+            }
+        )
+        return {"result_id": rid, "artifact_id": art["artifact_id"], "result_sha256": digest, "summary": summary}
+
+    def list_sim_or_cmp_results(self, analysis_id: str, result_kind: str, limit: int = 25) -> dict[str, Any]:
+        self._require_completed_analysis(analysis_id)
+        rows = self._missions.list_sim_results(analysis_id, result_kind=result_kind, limit=limit)
+        latest = self.get_sim_or_cmp_payload(analysis_id, rows[0]["result_id"], expected_kind=result_kind) if rows else None
+        return {
+            "analysis_id": analysis_id,
+            "result_kind": result_kind,
+            "count": len(rows),
+            "results": rows,
+            "latest": latest,
+        }
+
+    def get_sim_or_cmp_payload(self, analysis_id: str, result_id: str, *, expected_kind: str | None = None) -> dict[str, Any]:
+        row = self._missions.get_sim_result(analysis_id, result_id)
+        if row is None or (expected_kind and row["result_kind"] != expected_kind):
+            raise HTTPException(status_code=404, detail=f"Unknown {expected_kind or 'mission'} result_id: {result_id}")
+        import json
+
+        data = self._science._storage.read_bytes(row["payload_storage_key"])
+        if hashlib.sha256(data).hexdigest() != row["result_sha256"]:
+            raise HTTPException(status_code=500, detail="Stored simulation/comparison failed SHA-256 verification.")
         payload = json.loads(data.decode("utf-8"))
         payload["result_sha256"] = row["result_sha256"]
         payload["job_id"] = row["job_id"]
