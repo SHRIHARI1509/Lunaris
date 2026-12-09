@@ -1,0 +1,503 @@
+/**
+ * Frozen Stage 04A-04F API & Scientific Data Transfer Types
+ * Derived directly from docs/stage04/types.ts & docs/stage04/openapi.json.
+ * NOTE: Stage 02 G1 & Stage 03 G2 gates remain NOT_PASSED.
+ */
+
+export type LunarCrsId = "IAU_2015:30100" | string;
+export type CoordinateSystemMode = "lunar_georeferenced" | "image_local";
+export type LayerType = "scientific_raster" | "rendered_overlay" | "vector" | "terrain_elevation" | "diagnostic";
+export type AvailabilityStatus =
+  | "AVAILABLE"
+  | "AVAILABLE_WITH_LIMITATIONS"
+  | "MISSING_REQUIRED_DATA"
+  | "NOT_AVAILABLE"
+  | "EXPERIMENTAL"
+  | "INSUFFICIENT_EVIDENCE";
+export type HazardClass = "LOW_MAPPED_HAZARD" | "CAUTION" | "HIGH_MAPPED_HAZARD" | "UNKNOWN";
+
+export interface SubsystemReadiness {
+  available: boolean;
+  detail: string;
+}
+
+export interface ReadinessCacheMeta {
+  cache_hit: boolean;
+  checked_at_utc: string;
+  cache_age_sec: number;
+  ttl_sec: number;
+  stale: boolean;
+  last_probe_duration_ms: number;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  version: string;
+  stage: string;
+  g1_detector_passed?: boolean;
+  g2_scientific_release_passed?: boolean;
+}
+
+export interface RootInfoResponse {
+  service: string;
+  version: string;
+  stage: string;
+  environment: string;
+  docs_url: string;
+  redoc_url: string;
+  openapi_url: string;
+  scientific_release_approved?: boolean;
+}
+
+export interface ReadinessResponse {
+  ready: boolean;
+  api_service: SubsystemReadiness;
+  science_worker: SubsystemReadiness;
+  geo_bridge: SubsystemReadiness;
+  model_artifacts: SubsystemReadiness;
+  scientific_data: SubsystemReadiness;
+  persistence_and_storage: SubsystemReadiness;
+  optional_redis_queue: SubsystemReadiness;
+  g1_detector_passed?: boolean;
+  g2_scientific_release_passed?: boolean;
+  readiness_cache?: ReadinessCacheMeta | null;
+  note?: string;
+}
+
+export interface ModelSummaryResponse {
+  model_id: string;
+  architecture: string;
+  checkpoint_available: boolean;
+  checkpoint_sha256: string | null;
+  g1_status: string;
+  scientifically_optimized: boolean;
+  is_fallback: boolean;
+  status_label: string;
+  supported_inference_profiles: string[];
+}
+
+export interface ModelDetailResponse extends ModelSummaryResponse {
+  validation_metrics: Record<string, unknown>;
+  validation_methodology: string;
+  calibration_available_profiles: string[];
+  detectability_available_profiles: string[];
+  limitations: string[];
+}
+
+export interface DatasetSummaryResponse {
+  dataset_id: string;
+  name: string;
+  tier: string;
+  coordinate_system_mode: CoordinateSystemMode | string;
+  crs_id: string | null;
+  width_px: number;
+  height_px: number;
+  gsd_m_per_px: number | null;
+  imagery_sha256: string;
+  has_dem: boolean;
+  has_coverage_mask: boolean;
+  is_immutable: boolean;
+  created_utc: string;
+}
+
+export interface DatasetMetadataResponse extends DatasetSummaryResponse {
+  planetary_body?: string;
+  lunar_radius_m?: number;
+  metadata: Record<string, unknown>;
+  preview_available: boolean;
+}
+
+export interface DatasetUploadResponse {
+  dataset: DatasetSummaryResponse;
+  deduplicated: boolean;
+  warnings: string[];
+}
+
+export interface HazardConfigurationInput {
+  config_version?: string;
+  mode?: "terrain_inclusive" | "boulder_only";
+  cell_size_m?: number;
+  window_width_m?: number;
+  window_height_m?: number;
+  min_valid_coverage_fraction?: number;
+  diameter_metric?: "feret_max_m" | "equivalent_diameter_m";
+  diameter_low_upper_m?: number;
+  diameter_high_above_m?: number;
+  density_low_upper_per_100m2?: number;
+  density_high_above_per_100m2?: number;
+  slope_low_upper_deg?: number;
+  slope_high_above_deg?: number;
+  clearance_min_low_m?: number | null;
+  clearance_hard_high_m?: number | null;
+  obstacle_buffer_m?: number;
+  min_boulder_diameter_m?: number | null;
+  min_confidence?: number | null;
+  include_below_detectability_floor?: boolean;
+  near_threshold_use_uncertainty?: boolean;
+  mission_critical_diameter_m?: number;
+  min_detectable_px?: number;
+  require_g1_validated_detector?: boolean;
+  async_if_rebuild_required?: boolean;
+}
+
+export interface MissionRequirementsInput {
+  mission_id?: string;
+  display_name?: string;
+  min_hazardous_diameter_m?: number;
+  max_acceptable_slope_deg?: number;
+  min_observation_coverage_fraction?: number;
+  require_clear_visibility?: boolean;
+  min_required_recall?: number;
+  require_terrain_products?: boolean;
+  require_obstacle_height?: boolean;
+  max_allowable_height_m?: number | null;
+  required_vertical_clearance_m?: number | null;
+  max_height_uncertainty_m?: number | null;
+  max_acceptable_diameter_uncertainty_m?: number | null;
+  require_g1_validated_detector?: boolean;
+  is_illustrative_profile?: boolean;
+}
+
+export interface AnalysisCreateRequest {
+  dataset_id?: string;
+  model_id?: string;
+  inference_profile?: "quick_scan" | "regional_scan" | "precision_scan";
+  execution_mode?: "essential" | "scientific" | "research";
+  reuse_cached_detections?: boolean;
+  confidence_threshold?: number | null;
+  hazard_configuration?: HazardConfigurationInput;
+  mission_requirements?: MissionRequirementsInput;
+  idempotency_key?: string | null;
+  is_demonstration?: boolean;
+}
+
+export interface AnalysisAcceptedResponse {
+  analysis_id: string;
+  job_id: string;
+  status: string;
+  execution_mode: string;
+  reuse_cached_detections: boolean;
+  deduplicated?: boolean;
+  status_url: string;
+  job_url: string;
+}
+
+export interface AnalysisSummaryItem {
+  analysis_id: string;
+  dataset_id: string;
+  model_id: string;
+  inference_profile: string;
+  execution_mode: string;
+  execution_state: string;
+  active_revision_id: string;
+  hazard_version: number;
+  latest_job_id: string | null;
+  is_demonstration: boolean;
+  created_utc: string;
+  updated_utc: string;
+}
+
+export interface AnalysisDetailResponse extends AnalysisSummaryItem {
+  manifest: Record<string, unknown> | null;
+}
+
+export interface AnalysisStatusResponse {
+  analysis_id: string;
+  execution_state: string;
+  active_revision_id: string;
+  hazard_version: number;
+  latest_job_id: string | null;
+  job_status: string | null;
+  job_phase: string | null;
+  progress_fraction: number | null;
+  error: string | null;
+}
+
+export interface HazardAreaStat {
+  cell_count: number;
+  area_m2: number;
+  pct_of_observed: number;
+  pct_of_grid?: number;
+}
+
+export interface HazardSummaryResponse {
+  analysis_id: string;
+  revision_id: string;
+  hazard_version: number;
+  threshold_config: Record<string, unknown>;
+  area_stats: Record<string, HazardAreaStat | number | unknown>;
+  density_summary: Record<string, unknown>;
+  unioned_mapped_rock_area_m2: number;
+  unioned_mapped_rock_fraction: number;
+  clearance_summary: Record<string, unknown>;
+  safeguard_low_hazard_supported: boolean;
+  preserved_classes?: string[];
+  cache_hit?: boolean;
+  ai_inference_reexecuted?: boolean;
+  processing_duration_ms?: number;
+  updated_layers?: Array<Record<string, unknown>>;
+}
+
+export interface HazardRecalculateResponse {
+  mode: "synchronous_cached" | "async_evidence_rebuild";
+  analysis_id: string;
+  hazard_version: number;
+  revision_id: string;
+  job_id?: string | null;
+  ai_inference_reexecuted?: boolean;
+  hazard_summary?: HazardSummaryResponse | null;
+}
+
+export interface VisualizationLayerLegend {
+  kind: "categorical" | "continuous" | "bitmask" | "vector" | "report";
+  palette?: string;
+  nodata_rgba?: number[];
+  entries?: Array<{
+    code?: number;
+    label: string;
+    color?: string;
+    meaning?: string;
+  }>;
+  vmin?: number;
+  vmax?: number;
+  units?: string;
+  stops?: Array<{ fraction: number; color: string; label?: string }>;
+}
+
+export interface VisualizationLayerDescriptor {
+  layer_id: string;
+  title: string;
+  layer_type: LayerType;
+  raster_kind: "continuous" | "categorical" | "bitmask" | "vector" | "report";
+  availability_status: AvailabilityStatus;
+  units: string;
+  crs_id: LunarCrsId | null;
+  coordinate_system_mode: CoordinateSystemMode;
+  native_resolution_m: number | null;
+  visualization_resolution_m: number | null;
+  width_px: number;
+  height_px: number;
+  bounds_projected_m: [number, number, number, number];
+  bounds_lonlat_deg: [number, number, number, number] | null;
+  zoom_range: [number, number] | null;
+  tile_scheme_id: string;
+  artifact_version: string;
+  nodata_value: number | null;
+  cog_available: boolean;
+  cog_artifact_id: string | null;
+  legend: VisualizationLayerLegend & Record<string, unknown>;
+  limitations: string[];
+  provenance: Record<string, unknown>;
+  urls: Record<string, string>;
+}
+
+export interface VisualizationLayerRegistryResponse {
+  analysis_id: string;
+  revision_id: string;
+  hazard_version: number;
+  crs_id: LunarCrsId | null;
+  coordinate_system_mode: CoordinateSystemMode;
+  tile_scheme_id: string;
+  total_layers: number;
+  layers: VisualizationLayerDescriptor[];
+}
+
+export interface PointInspectionResponse {
+  analysis_id: string;
+  layer_id: string;
+  artifact_version: string;
+  grid_cell: { row: number; col: number };
+  imagery_pixel: { col: number; row: number };
+  projected_m: [number, number] | null;
+  lunar_lon_lat_deg: [number, number] | null;
+  crs_id: string;
+  focused_value: number | number[] | null;
+  units: string;
+  native_resolution_m: number | null;
+  sampling_method: string;
+  measurements: {
+    hazard_classification: HazardClass;
+    boulder_density_per_100m2: number | null;
+    max_mapped_diameter_m: number | null;
+    rock_abundance_fraction: number | null;
+    mapped_clearance_m: number | null;
+    obstacle_occupancy: boolean | null;
+    elevation_m: number | null;
+    slope_deg: number | null;
+    coverage_valid: boolean;
+    visibility_status: number | null;
+    detectability_status: number | null;
+    mission_compatibility: number | null;
+  };
+  unknown_reason_flags: string[];
+  quality_flags: string[];
+  caveat: string;
+}
+
+export interface TerrainMetadataResponse {
+  analysis_id: string;
+  available: boolean;
+  lunar_reference_radius_m: number;
+  vertical_datum?: string;
+  crs_id: LunarCrsId | null;
+  coordinate_system_mode?: CoordinateSystemMode;
+  native_dem_dimensions_px?: [number, number];
+  native_dem_resolution_m: number | null;
+  bounds_projected_m?: [number, number, number, number];
+  bounds_lonlat_deg?: [number, number, number, number] | null;
+  elevation_bounds_m?: [number | null, number | null];
+  max_slope_deg?: number | null;
+  vertical_exaggeration_default?: number;
+  resolves_individual_boulders: boolean;
+  boulder_heights_fabricated?: boolean;
+  limitations: string[];
+}
+
+export interface TerrainGridResponse {
+  analysis_id: string;
+  available: boolean;
+  stride: number;
+  rows: number;
+  cols: number;
+  bounds_projected_m?: [number, number, number, number];
+  bounds_lonlat_deg?: [number, number, number, number] | null;
+  elevation_m: Array<Array<number | null>>;
+  lunar_reference_radius_m?: number;
+  resolves_individual_boulders?: boolean;
+}
+
+export interface BoulderCatalogueRecord {
+  boulder_id: string;
+  source_image: string;
+  model_id: string;
+  checkpoint_sha256: string;
+  profile_id: string;
+  confidence_raw: number | null;
+  confidence_calibrated: number | null;
+  bbox_px: [number, number, number, number] | number[];
+  polygon_px: Array<[number, number] | number[]>;
+  pixel_centroid: [number, number] | number[];
+  projected_centroid_m: [number, number] | null;
+  lunar_lon_lat_deg: [number, number] | null;
+  crs: Record<string, unknown> | null;
+  gsd_m_per_px: number | null;
+  pixel_area: number;
+  area_m2: number | null;
+  feret_max_px: number;
+  feret_max_m: number | null;
+  feret_min_px: number;
+  feret_min_m: number | null;
+  equivalent_diameter_px: number;
+  equivalent_diameter_m: number | null;
+  major_axis_m: number | null;
+  minor_axis_m: number | null;
+  aspect_ratio: number | null;
+  perimeter_m: number | null;
+  height_m: number | null;
+  dem_elevation_m: number | null;
+  dem_slope_deg: number | null;
+  coverage_valid: boolean | null;
+  uncertainty_flags: string[];
+  detectability_note: string;
+  provenance: Record<string, unknown>;
+  polygon_projected_m: Array<[number, number]> | null;
+  polygon_lunar_lon_lat_deg: Array<[number, number]> | null;
+  uncertainty: Record<string, unknown>;
+}
+
+export interface BoulderDetailResponse {
+  analysis_id: string;
+  boulder_id: string;
+  revision_id: string;
+  verification_status?: string;
+  verification_flags?: {
+    accepted: boolean;
+    uncertain: boolean;
+    human_added: boolean;
+    edited_polygon: boolean;
+    human_verified_not_ground_truth: boolean;
+  };
+  record: BoulderCatalogueRecord | null;
+  measurement_sensitivity?: Record<string, unknown> | null;
+}
+
+export interface SpatialBoulderFeature {
+  type: "Feature";
+  id: string;
+  geometry: {
+    type: "Polygon" | "Point";
+    coordinates: unknown;
+  };
+  properties: {
+    boulder_id: string;
+    geometry_precision?: string;
+    confidence_raw?: number | null;
+    confidence_calibrated?: number | null;
+    equivalent_diameter_m?: number | null;
+    feret_max_m?: number | null;
+    area_m2?: number | null;
+    height_m?: number | null;
+    pixel_centroid?: [number, number];
+    projected_centroid_m?: [number, number] | null;
+    lunar_lon_lat_deg?: [number, number] | null;
+    polygon_px?: Array<[number, number]>;
+    review_status?: string;
+    uncertainty_flags?: string[];
+  };
+}
+
+export interface BoulderSpatialResponse {
+  type?: "FeatureCollection";
+  analysis_id?: string;
+  revision_id?: string;
+  coordinate_system_mode?: CoordinateSystemMode;
+  crs_id?: string | null;
+  crs?: Record<string, unknown>;
+  total_matched: number;
+  returned_count?: number;
+  limit?: number;
+  offset?: number;
+  geometry_mode: "full" | "centroid" | "simplified";
+  features?: SpatialBoulderFeature[];
+  feature_collection?: {
+    type: "FeatureCollection";
+    features: SpatialBoulderFeature[];
+    crs?: Record<string, unknown>;
+  };
+}
+
+export interface MissionAssessResponse {
+  analysis_id: string;
+  revision_id: string;
+  mission_compatibility: Record<string, unknown>;
+  processing_duration_ms: number;
+}
+
+export interface JobStatusResponse {
+  job_id: string;
+  analysis_id: string;
+  job_type: string;
+  queue_backend: string;
+  status: string;
+  phase: string;
+  progress_fraction: number;
+  attempts: number;
+  max_retries: number;
+  cancel_requested: boolean;
+  heartbeat_utc: string | null;
+  created_utc: string;
+  updated_utc: string;
+  error: string | null;
+  result: Record<string, unknown> | null;
+}
+
+export interface JobEventItem {
+  seq: number;
+  job_id: string;
+  phase: string;
+  status: string;
+  progress_fraction: number;
+  message: string;
+  timestamp_utc: string;
+}

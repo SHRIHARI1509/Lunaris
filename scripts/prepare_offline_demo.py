@@ -29,7 +29,7 @@ def _sha256_file(path: Path) -> str:
 def main() -> int:
     rt_dir = REPO_ROOT / "backend" / "runtime_data" / "offline_demo"
     rt_dir.mkdir(parents=True, exist_ok=True)
-    db_path = rt_dir / "lunaris_offline_demo.sqlite3"
+    db_path = rt_dir / "lunaris_core.sqlite3"
     art_dir = rt_dir / "artifacts"
     up_dir = rt_dir / "uploads"
 
@@ -107,7 +107,7 @@ def main() -> int:
             "internet_required_at_runtime": False,
             "contains_secrets_or_credentials": False,
             "offline_demo_runtime_dir": "backend/runtime_data/offline_demo",
-            "database_file": "lunaris_offline_demo.sqlite3",
+            "database_file": "lunaris_core.sqlite3",
             "preloaded_demo_analysis": {
                 "analysis_id": demo_aid,
                 "dataset_id": "apollo17",

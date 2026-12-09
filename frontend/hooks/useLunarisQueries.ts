@@ -1,0 +1,251 @@
+"use client";
+
+import { useRef } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { lunarisApi } from "@/lib/api/client";
+import type {
+  AnalysisCreateRequest,
+  HazardConfigurationInput,
+  HazardRecalculateResponse,
+  MissionRequirementsInput,
+} from "@/types/lunaris";
+
+export function useHealthQuery() {
+  return useQuery({
+    queryKey: ["health"],
+    queryFn: ({ signal }) => lunarisApi.getHealth({ signal }),
+    refetchInterval: 20_000,
+    retry: 0,
+  });
+}
+
+export function useReadinessQuery() {
+  return useQuery({
+    queryKey: ["ready"],
+    queryFn: ({ signal }) => lunarisApi.getReadiness(false, { signal }),
+    refetchInterval: 25_000,
+    retry: 0,
+  });
+}
+
+export function useModelsQuery() {
+  return useQuery({
+    queryKey: ["models"],
+    queryFn: ({ signal }) => lunarisApi.listModels({ signal }),
+  });
+}
+
+export function useModelDetailQuery(modelId: string | null) {
+  return useQuery({
+    queryKey: ["model", modelId],
+    queryFn: ({ signal }) => lunarisApi.getModel(modelId!, { signal }),
+    enabled: Boolean(modelId),
+  });
+}
+
+export function useDatasetsQuery() {
+  return useQuery({
+    queryKey: ["datasets"],
+    queryFn: ({ signal }) => lunarisApi.listDatasets({ signal }),
+  });
+}
+
+export function useDatasetMetadataQuery(datasetId: string | null) {
+  return useQuery({
+    queryKey: ["dataset-meta", datasetId],
+    queryFn: ({ signal }) => lunarisApi.getDatasetMetadata(datasetId!, { signal }),
+    enabled: Boolean(datasetId),
+  });
+}
+
+export function useAnalysesQuery() {
+  return useQuery({
+    queryKey: ["analyses"],
+    queryFn: ({ signal }) => lunarisApi.listAnalyses(50, 0, { signal }),
+  });
+}
+
+export function useAnalysisDetailQuery(analysisId: string | null) {
+  return useQuery({
+    queryKey: ["analysis-detail", analysisId],
+    queryFn: ({ signal }) => lunarisApi.getAnalysisDetail(analysisId!, { signal }),
+    enabled: Boolean(analysisId),
+  });
+}
+
+export function useAnalysisStatusQuery(analysisId: string | null, pollActive = false) {
+  return useQuery({
+    queryKey: ["analysis-status", analysisId],
+    queryFn: ({ signal }) => lunarisApi.getAnalysisStatus(analysisId!, { signal }),
+    enabled: Boolean(analysisId),
+    refetchInterval: (q) => {
+      const state = q.state.data?.execution_state;
+      if (pollActive || state === "PENDING" || state === "RUNNING") return 700;
+      return false;
+    },
+  });
+}
+
+export function useLayersQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["layers", analysisId],
+    queryFn: ({ signal }) => lunarisApi.getLayers(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useHazardSummaryQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["hazard-summary", analysisId],
+    queryFn: ({ signal }) => lunarisApi.getHazardsSummary(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useEvidenceSummaryQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["evidence-summary", analysisId],
+    queryFn: ({ signal }) => lunarisApi.getEvidenceSummary(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useBoulderSpatialQuery(
+  analysisId: string | null,
+  params: {
+    minConfidence: number | null;
+    minDiameterM: number | null;
+    geometryMode: "simplified" | "full" | "centroid";
+  },
+  enabled = true
+) {
+  return useQuery({
+    queryKey: ["boulders-spatial", analysisId, params],
+    queryFn: ({ signal }) =>
+      lunarisApi.getBoulderSpatial(
+        analysisId!,
+        {
+          limit: 500,
+          geometryMode: params.geometryMode,
+          simplifyTolerancePx: 1.5,
+          minConfidence: params.minConfidence,
+          minDiameterM: params.minDiameterM,
+        },
+        { signal }
+      ),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useBoulderDetailQuery(analysisId: string | null, boulderId: string | null) {
+  return useQuery({
+    queryKey: ["boulder-detail", analysisId, boulderId],
+    queryFn: ({ signal }) => lunarisApi.getBoulderDetail(analysisId!, boulderId!, { signal }),
+    enabled: Boolean(analysisId && boulderId),
+  });
+}
+
+export function useTerrainMetadataQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["terrain-meta", analysisId],
+    queryFn: ({ signal }) => lunarisApi.getTerrainMetadata(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useTerrainGridQuery(analysisId: string | null, stride = 4, enabled = true) {
+  return useQuery({
+    queryKey: ["terrain-grid", analysisId, stride],
+    queryFn: ({ signal }) => lunarisApi.getTerrainGrid(analysisId!, stride, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useStartAnalysisMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: AnalysisCreateRequest) => lunarisApi.createAnalysis(req),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["analyses"] });
+    },
+  });
+}
+
+/**
+ * Dynamic hazard recalculation mutation with monotonic sequence & AbortController guard (TASK 19).
+ * Prevents slow or out-of-order responses from overwriting newer threshold drafts/results.
+ */
+export function useHazardRecalculateMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  const latestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  return useMutation({
+    mutationFn: async (cfg: HazardConfigurationInput): Promise<{ seq: number; data: HazardRecalculateResponse }> => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      latestSeqRef.current += 1;
+      const mySeq = latestSeqRef.current;
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      const ac = new AbortController();
+      abortRef.current = ac;
+      const data = await lunarisApi.recalculateHazards(analysisId, cfg, { signal: ac.signal });
+      return { seq: mySeq, data };
+    },
+    onSuccess: ({ seq, data }) => {
+      if (seq !== latestSeqRef.current) {
+        // Out-of-order older result discarded safely
+        return;
+      }
+      if (data.hazard_summary) {
+        qc.setQueryData(["hazard-summary", data.analysis_id], data.hazard_summary);
+      } else {
+        void qc.invalidateQueries({ queryKey: ["hazard-summary", data.analysis_id] });
+      }
+      void qc.invalidateQueries({ queryKey: ["layers", data.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["analysis-status", data.analysis_id] });
+      void qc.invalidateQueries({ queryKey: ["analysis-detail", data.analysis_id] });
+    },
+  });
+}
+
+export function useMissionAssessMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: MissionRequirementsInput) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.assessMission(analysisId, req);
+    },
+    onSuccess: () => {
+      if (analysisId) {
+        void qc.invalidateQueries({ queryKey: ["analysis-detail", analysisId] });
+        void qc.invalidateQueries({ queryKey: ["evidence-summary", analysisId] });
+      }
+    },
+  });
+}
+
+export function usePointInspectMutation(analysisId: string | null) {
+  return useMutation({
+    mutationFn: (params: {
+      layerId: string;
+      row?: number;
+      col?: number;
+      lon_deg?: number;
+      lat_deg?: number;
+      px_x?: number;
+      px_y?: number;
+    }) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.inspectLayerPoint(analysisId, params.layerId, {
+        row: params.row,
+        col: params.col,
+        lon_deg: params.lon_deg,
+        lat_deg: params.lat_deg,
+        px_x: params.px_x,
+        px_y: params.px_y,
+      });
+    },
+  });
+}
