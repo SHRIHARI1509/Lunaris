@@ -426,6 +426,18 @@ class SQLiteJobRepository(JobRepository):
             row = cur.fetchone()
             return self._row_to_dict(row) if row else None
 
+    def count_active_jobs(self, job_type: str | None = None) -> int:
+        with self._db.read_cursor() as cur:
+            if job_type:
+                cur.execute(
+                    "SELECT COUNT(*) FROM jobs WHERE job_type = ? AND status IN ('PENDING', 'RUNNING')",
+                    (job_type,),
+                )
+            else:
+                cur.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('PENDING', 'RUNNING')")
+            row = cur.fetchone()
+            return int(row[0]) if row else 0
+
     def update_progress(
         self,
         job_id: str,

@@ -76,4 +76,5 @@ class ReadinessResponse(BaseModel):
     optional_redis_queue: SubsystemReadiness
     g1_detector_passed: bool = False
     g2_scientific_release_passed: bool = False
+    readiness_cache: dict[str, Any] | None = None
     note: str = "HTTP service readiness does NOT grant Stage 02 G1 or Stage 03 G2 scientific approval."

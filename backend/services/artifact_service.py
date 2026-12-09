@@ -134,6 +134,22 @@ class ArtifactService:
         bundle_dir = Path(export_result["bundle_dir"])
         zip_path = Path(export_result["zip_path"]) if export_result.get("zip_path") else None
 
+        total_bytes = sum(
+            (bundle_dir / entry["relative_path"]).stat().st_size
+            for entry in (export_result.get("artifacts") or [])
+            if (bundle_dir / entry["relative_path"]).is_file()
+        )
+        if zip_path and zip_path.is_file():
+            total_bytes += zip_path.stat().st_size
+        if total_bytes > self._settings.max_export_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"Export bundle size ({total_bytes} bytes) exceeds max_export_bytes="
+                    f"{self._settings.max_export_bytes}."
+                ),
+            )
+
         published: list[dict[str, Any]] = []
         for entry in export_result.get("artifacts") or []:
             rel = entry["relative_path"]

@@ -3,7 +3,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from backend.api.dependencies import AppContainer, get_container, require_read_access
+from backend.api.dependencies import (
+    AppContainer,
+    authorize_analysis_access,
+    get_container,
+    require_read_access,
+)
 from backend.core.security import validate_safe_identifier
 from backend.schemas.analyses_api import BoulderListResponse
 
@@ -24,10 +29,11 @@ def list_boulders(
     quality_flag: str | None = Query(default=None),
     review_status: str | None = Query(default=None),
     bbox_px: str | None = Query(default=None, description="Comma-separated x1,y1,x2,y2 pixel bounding box"),
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(analysis_id, label="analysis_id")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
     bbox_tuple = None
     if bbox_px:
         parts = bbox_px.split(",")
@@ -53,10 +59,11 @@ def list_boulders(
 @router.get("/statistics")
 def get_boulder_statistics(
     analysis_id: str,
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(analysis_id, label="analysis_id")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
     return container.analysis_service.get_boulder_statistics(analysis_id)
 
 
@@ -78,10 +85,11 @@ def get_boulder_spatial(
     near_radius_m: float | None = Query(default=None, gt=0.0),
     geometry_mode: str = Query("full", pattern="^(full|centroid|simplified)$"),
     simplify_tolerance_px: float = Query(1.5, gt=0.0, le=20.0),
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(analysis_id, label="analysis_id")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
 
     def _parse4(raw: str | None, name: str) -> tuple[float, float, float, float] | None:
         if not raw:
@@ -122,9 +130,10 @@ def get_boulder_spatial(
 def get_boulder_detail(
     analysis_id: str,
     boulder_id: str,
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(analysis_id, label="analysis_id")
     validate_safe_identifier(boulder_id, label="boulder_id")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
     return container.analysis_service.get_boulder_detail(analysis_id, boulder_id)

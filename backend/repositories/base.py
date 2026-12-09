@@ -76,6 +76,8 @@ class JobRepository(ABC):
     @abstractmethod
     def find_active_for_analysis(self, analysis_id: str, job_type: str) -> dict[str, Any] | None: ...
     @abstractmethod
+    def count_active_jobs(self, job_type: str | None = None) -> int: ...
+    @abstractmethod
     def update_progress(
         self,
         job_id: str,

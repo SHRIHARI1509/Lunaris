@@ -1,15 +1,16 @@
-"""Dataset & Imagery v1 endpoints (Task 06)."""
+"""Dataset & Imagery v1 endpoints (Task 06 + Stage 04E Authz)."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 
 from backend.api.dependencies import (
     AppContainer,
+    authorize_dataset_access,
     get_container,
     require_mutation_access,
     require_read_access,
+    resolve_upload_project_scope,
 )
-from backend.auth.permissions import authorize_project_resource, require_minimum_role
 from backend.core.security import validate_safe_identifier
 from backend.schemas.datasets_api import (
     DatasetMetadataResponse,
@@ -22,9 +23,21 @@ router = APIRouter(prefix="/v1/datasets", tags=["Datasets"])
 
 @router.get("", response_model=list[DatasetSummaryResponse])
 def list_datasets(
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> list[dict]:
+    if str(actor.get("auth_mode") or "local_demo") == "supabase":
+        actor_id = str(actor.get("actor_id") or "")
+        project_roles = dict(actor.get("project_roles") or {})
+        visible = []
+        for r in container.dataset_repo.list_all():
+            if (
+                r["dataset_id"] == "apollo17"
+                or r.get("owner_user_id") == actor_id
+                or (r.get("project_id") in project_roles)
+            ):
+                visible.append(container.dataset_service._to_summary(r))
+        return visible
     return container.dataset_service.list_datasets()
 
 
@@ -35,15 +48,7 @@ def get_dataset(
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(dataset_id, label="dataset_id")
-    raw = container.dataset_repo.get(dataset_id)
-    if raw is not None:
-        authorize_project_resource(
-            actor,
-            resource_project_id=raw.get("project_id"),
-            resource_owner_id=raw.get("owner_user_id"),
-            minimum_role="VIEWER",
-            is_public_demo=(dataset_id == "apollo17"),
-        )
+    authorize_dataset_access(dataset_id, actor, container, minimum_role="VIEWER")
     return container.dataset_service.get_dataset(dataset_id)
 
 
@@ -54,15 +59,7 @@ def get_dataset_metadata(
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(dataset_id, label="dataset_id")
-    raw = container.dataset_repo.get(dataset_id)
-    if raw is not None:
-        authorize_project_resource(
-            actor,
-            resource_project_id=raw.get("project_id"),
-            resource_owner_id=raw.get("owner_user_id"),
-            minimum_role="VIEWER",
-            is_public_demo=(dataset_id == "apollo17"),
-        )
+    authorize_dataset_access(dataset_id, actor, container, minimum_role="VIEWER")
     return container.dataset_service.get_dataset_metadata(dataset_id)
 
 
@@ -70,10 +67,11 @@ def get_dataset_metadata(
 def get_dataset_preview(
     dataset_id: str,
     max_dim: int = 512,
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> Response:
     validate_safe_identifier(dataset_id, label="dataset_id")
+    authorize_dataset_access(dataset_id, actor, container, minimum_role="VIEWER")
     clamped = max(64, min(1024, int(max_dim)))
     png_bytes = container.dataset_service.get_preview_png(dataset_id, max_dim=clamped)
     return Response(content=png_bytes, media_type="image/png")
@@ -84,10 +82,13 @@ async def upload_dataset(
     file: UploadFile = File(...),
     dataset_name: str | None = Form(default=None),
     assumed_gsd_m_per_px: float | None = Form(default=None),
+    project_id: str | None = Form(default=None),
     actor: dict = Depends(require_mutation_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
-    require_minimum_role(actor, "RESEARCHER", action="upload_dataset")
+    if project_id is not None:
+        validate_safe_identifier(project_id, label="project_id")
+    resolved_project_id, owner_id = resolve_upload_project_scope(actor, project_id, minimum_role="RESEARCHER")
     limit = container.settings.max_upload_bytes
     chunks: list[bytes] = []
     total = 0
@@ -108,4 +109,6 @@ async def upload_dataset(
         content_bytes=b"".join(chunks),
         dataset_name=dataset_name,
         assumed_gsd_m_per_px=assumed_gsd_m_per_px,
+        project_id=resolved_project_id,
+        owner_user_id=owner_id,
     )

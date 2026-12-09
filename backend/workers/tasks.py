@@ -78,10 +78,13 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
             if cur and cur["cancel_requested"]:
                 cancel_tok.cancel("Cancellation requested via API.")
                 break
+            cur_phase = cur["phase"] if cur else "RUNNING"
+            if getattr(ctx, "metrics", None) is not None:
+                ctx.metrics.record_worker_heartbeat(job_id=job_id, phase=cur_phase)
             job_repo.update_progress(
                 job_id,
                 status="RUNNING",
-                phase=cur["phase"] if cur else "RUNNING",
+                phase=cur_phase,
                 progress_fraction=cur["progress_fraction"] if cur else 0.1,
                 heartbeat_only=True,
             )
@@ -90,6 +93,10 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
     hb_thread.start()
 
     lock = science.lock_for(aid)
+    t_job0 = time.perf_counter()
+    metrics = getattr(ctx, "metrics", None)
+    if metrics is not None:
+        metrics.record_worker_heartbeat(job_id=job_id, phase="VALIDATING_INPUT")
     try:
         job_repo.update_progress(
             job_id,
@@ -129,9 +136,14 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
                 message=f"Completed {jtype} cleanly.",
                 result_json=result_summary,
             )
+            if metrics is not None:
+                metrics.inc("jobs_completed_total")
+                metrics.observe_timing("worker_job_ms", (time.perf_counter() - t_job0) * 1000.0)
             return {"job_id": job_id, "status": "COMPLETED", "result": result_summary}
 
     except CancelledExecutionError as exc:
+        if metrics is not None:
+            metrics.inc("jobs_cancelled_total")
         job_repo.update_progress(
             job_id,
             status="CANCELLED",
@@ -143,6 +155,8 @@ def execute_job_entrypoint(job_id: str) -> dict[str, Any]:
         analysis_repo.update_state(aid, execution_state="CANCELLED", latest_job_id=job_id)
         return {"job_id": job_id, "status": "CANCELLED"}
     except Exception as exc:
+        if metrics is not None:
+            metrics.inc("jobs_failed_total")
         _LOGGER.exception("Worker job %s failed cleanly", job_id)
         job_repo.update_progress(
             job_id,

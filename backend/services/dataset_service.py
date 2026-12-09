@@ -163,8 +163,10 @@ class DatasetService:
         content_bytes: bytes,
         dataset_name: str | None = None,
         assumed_gsd_m_per_px: float | None = None,
+        project_id: str = "proj_local_demo",
+        owner_user_id: str = "local_demo",
     ) -> dict[str, Any]:
-        """Validate uploaded bytes safely, deduplicate by SHA-256, and store immutably."""
+        """Validate uploaded bytes safely, deduplicate within owner/project scope, and store immutably."""
         if len(content_bytes) == 0:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
         if len(content_bytes) > self._settings.max_upload_bytes:
@@ -177,20 +179,24 @@ class DatasetService:
         sha = hashlib.sha256(content_bytes).hexdigest()
 
         existing = self._repo.get_by_sha256(sha)
-        if existing is not None:
+        if existing is not None and (
+            existing.get("dataset_id") == "apollo17"
+            or (existing.get("project_id") == project_id and existing.get("owner_user_id") == owner_user_id)
+        ):
             return {
                 "dataset": self._to_summary(existing),
                 "deduplicated": True,
-                "warnings": ["Identical imagery SHA-256 already registered; returning deduplicated dataset."],
+                "warnings": ["Identical imagery SHA-256 already registered in this project; returning deduplicated dataset."],
             }
 
-        # Decode pixel header safely first for PNG/JPEG to enforce pixel bomb limit before raster load
+        # Decode pixel header safely first for PNG/JPEG to enforce pixel bomb, band & dimension limits before raster load
         if magic_fmt in ("png", "jpeg"):
             try:
                 old_max = Image.MAX_IMAGE_PIXELS
                 Image.MAX_IMAGE_PIXELS = self._settings.max_decoded_pixels
                 with Image.open(io.BytesIO(content_bytes)) as im:
                     w, h = im.size
+                    raw_bands = len(im.getbands())
                     im.verify()
             except Exception as exc:
                 raise HTTPException(
@@ -199,13 +205,30 @@ class DatasetService:
                 ) from exc
             finally:
                 Image.MAX_IMAGE_PIXELS = old_max
+            if raw_bands > self._settings.max_raster_bands:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Image band count ({raw_bands}) exceeds max_raster_bands={self._settings.max_raster_bands}.",
+                )
             if (w * h) > self._settings.max_decoded_pixels:
                 raise HTTPException(
                     status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                     detail=f"Image pixel count ({w * h}) exceeds maximum {self._settings.max_decoded_pixels}.",
                 )
+            if w > self._settings.max_raster_dimension_px or h > self._settings.max_raster_dimension_px:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=(
+                        f"Image dimension ({w}x{h}) exceeds max_raster_dimension_px="
+                        f"{self._settings.max_raster_dimension_px}."
+                    ),
+                )
 
-        ds_id = f"ds_{sha[:12]}"
+        if existing is not None:
+            scope_tag = hashlib.sha256(f"{project_id}:{owner_user_id}".encode("utf-8")).hexdigest()[:6]
+            ds_id = f"ds_{sha[:12]}_{scope_tag}"
+        else:
+            ds_id = f"ds_{sha[:12]}"
         ext = ".tif" if magic_fmt == "tiff" else (".png" if magic_fmt == "png" else ".jpg")
         storage_key = f"datasets/{ds_id}/imagery{ext}"
         self._storage.put_bytes(storage_key, content_bytes)
@@ -219,6 +242,13 @@ class DatasetService:
             )
             if (rp.width * rp.height) > self._settings.max_decoded_pixels:
                 raise ValueError(f"Raster exceeds max decoded pixel cap ({rp.width * rp.height}).")
+            if rp.width > self._settings.max_raster_dimension_px or rp.height > self._settings.max_raster_dimension_px:
+                raise ValueError(
+                    f"Raster dimensions ({rp.width}x{rp.height}) exceed max_raster_dimension_px="
+                    f"{self._settings.max_raster_dimension_px}."
+                )
+            if rp.count > self._settings.max_raster_bands:
+                raise ValueError(f"Raster band count ({rp.count}) exceeds max_raster_bands={self._settings.max_raster_bands}.")
         except Exception as exc:
             # Remove invalid file from managed store
             if stored_path.exists():
@@ -234,6 +264,8 @@ class DatasetService:
 
         record = {
             "dataset_id": ds_id,
+            "project_id": project_id,
+            "owner_user_id": owner_user_id,
             "name": (dataset_name or Path(filename).stem)[:120],
             "tier": rp.tier,
             "coordinate_system_mode": rp.coordinate_system_mode,

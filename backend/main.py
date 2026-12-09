@@ -32,6 +32,7 @@ def create_app(
         logger.info("Starting LUNARIS CORE backend (%s)", cfg.redacted_summary())
         container = build_app_container(cfg, start_worker=start_worker)
         app.state.container = container
+        container.readiness_service.warm_up_async()
         try:
             yield
         finally:
@@ -74,6 +75,15 @@ def create_app(
         finally:
             elapsed_ms = (time.perf_counter() - started) * 1000.0
             correlation_id_var.reset(token)
+
+        container = getattr(request.app.state, "container", None)
+        if container is not None and cfg.metrics_enabled:
+            container.metrics.record_http_request(
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                duration_ms=elapsed_ms,
+            )
 
         response.headers["X-Correlation-ID"] = cid
         response.headers.setdefault("X-Content-Type-Options", "nosniff")

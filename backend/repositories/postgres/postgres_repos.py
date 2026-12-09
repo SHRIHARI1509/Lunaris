@@ -423,6 +423,18 @@ class PostgresJobRepository(JobRepository):
             row = cur.fetchone()
             return self._hydrate(dict(row)) if row else None
 
+    def count_active_jobs(self, job_type: str | None = None) -> int:
+        with self._db.read_cursor() as cur:
+            if job_type:
+                cur.execute(
+                    "SELECT COUNT(*) AS cnt FROM processing_jobs WHERE job_type = %s AND status IN ('PENDING','RUNNING')",
+                    (job_type,),
+                )
+            else:
+                cur.execute("SELECT COUNT(*) AS cnt FROM processing_jobs WHERE status IN ('PENDING','RUNNING')")
+            row = cur.fetchone()
+            return int(row["cnt"]) if row else 0
+
     def update_progress(
         self,
         job_id: str,

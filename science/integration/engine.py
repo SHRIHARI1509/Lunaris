@@ -242,6 +242,8 @@ class LunarisScienceEngine:
         request: AnalysisRequest,
         *,
         cached_analysis: BoulderAnalysisResult | None = None,
+        cached_registration: MultiLayerRegistrationResult | None = None,
+        cached_rasters: tuple[RasterProduct, RasterProduct | None, RasterProduct | None] | None = None,
         stage02_override: Stage02DetectionsInterchange | None = None,
         progress_callback: ProgressCallback | None = None,
         cancel_token: CancellationToken | None = None,
@@ -270,22 +272,30 @@ class LunarisScienceEngine:
                 message="Loading source imagery and validating planetary CRS / terrain products.",
                 completed=completed, callback=progress_callback,
             )
-            src_raster = load_raster_product(
-                request.source_imagery_path,
-                expected_role="orthomosaic_imagery",
-                assumed_gsd_m_per_px=request.assumed_gsd_m_per_px,
-            )
-            dem_raster = load_raster_product(request.dem_path, expected_role="dem_elevation_m") if request.dem_path else None
-            cov_raster = load_raster_product(request.coverage_path, expected_role="discrete_coverage_mask") if request.coverage_path else None
+            if cached_rasters is not None and (
+                Path(request.source_imagery_path).resolve() == cached_rasters[0].path.resolve()
+            ):
+                src_raster, dem_raster, cov_raster = cached_rasters
+            else:
+                src_raster = load_raster_product(
+                    request.source_imagery_path,
+                    expected_role="orthomosaic_imagery",
+                    assumed_gsd_m_per_px=request.assumed_gsd_m_per_px,
+                )
+                dem_raster = load_raster_product(request.dem_path, expected_role="dem_elevation_m") if request.dem_path else None
+                cov_raster = load_raster_product(request.coverage_path, expected_role="discrete_coverage_mask") if request.coverage_path else None
 
             reg_res: MultiLayerRegistrationResult | None = None
             if dem_raster is not None and src_raster.georeferenced:
-                reg_res = register_terrain_layers(
-                    src_raster,
-                    dem=dem_raster,
-                    coverage=cov_raster,
-                    repo_root=str(self._repo_root),
-                )
+                if cached_registration is not None:
+                    reg_res = cached_registration
+                else:
+                    reg_res = register_terrain_layers(
+                        src_raster,
+                        dem=dem_raster,
+                        coverage=cov_raster,
+                        repo_root=str(self._repo_root),
+                    )
             elif cov_raster is not None and src_raster.georeferenced:
                 cov_rep = verify_cross_layer_alignment(src_raster, cov_raster)
                 if not cov_rep.overlaps:

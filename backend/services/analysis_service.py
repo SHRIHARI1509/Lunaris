@@ -51,12 +51,24 @@ class AnalysisService:
         self._jobs = job_service
         self._artifacts = artifact_service
 
-    def submit_analysis(self, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    def submit_analysis(
+        self,
+        payload: dict[str, Any],
+        *,
+        project_id: str = "proj_local_demo",
+        owner_user_id: str = "local_demo",
+    ) -> tuple[dict[str, Any], bool]:
         """Validate dataset/model upfront, enforce idempotency, and enqueue background job."""
         idem_key = payload.get("idempotency_key")
         if idem_key:
             existing = self._analyses.get_by_idempotency_key(idem_key)
             if existing is not None:
+                # Scope idempotency key to matching owner/project in multi-tenant mode
+                if existing.get("owner_user_id") != owner_user_id and existing.get("project_id") != project_id:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Idempotency key belongs to another project.",
+                    )
                 job_id = existing.get("latest_job_id") or ""
                 return (
                     {
@@ -85,6 +97,8 @@ class AnalysisService:
         self._analyses.create(
             {
                 "analysis_id": analysis_id,
+                "project_id": project_id,
+                "owner_user_id": owner_user_id,
                 "dataset_id": payload["dataset_id"],
                 "model_id": payload["model_id"],
                 "inference_profile": payload["inference_profile"],
@@ -406,7 +420,22 @@ class AnalysisService:
         actor_identity: dict[str, Any],
         is_demonstration_only: bool = False,
     ) -> dict[str, Any]:
-        """Enforce optimistic revision concurrency (409 Conflict) & dispatch background revision job."""
+        """Enforce optimistic revision concurrency (409 Conflict), polygon limits & dispatch revision job."""
+        max_verts = self._settings.max_polygon_vertices
+        for act in actions:
+            for poly_field in ("polygon_px", "unusable_polygon_px"):
+                pts = act.get(poly_field)
+                if pts is not None:
+                    if len(pts) < 3:
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail=f"Review {poly_field} requires at least 3 vertices.",
+                        )
+                    if len(pts) > max_verts:
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail=f"Review {poly_field} has {len(pts)} vertices, exceeding max_polygon_vertices={max_verts}.",
+                        )
         with self._science.lock_for(analysis_id):
             row = self._require_row(analysis_id)
             cur_rev = row["active_revision_id"]

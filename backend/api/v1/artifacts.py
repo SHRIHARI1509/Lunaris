@@ -8,11 +8,12 @@ from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 
 from backend.api.dependencies import (
     AppContainer,
+    authorize_analysis_access,
     get_container,
     require_mutation_access,
     require_read_access,
 )
-from backend.auth.permissions import authorize_project_resource
+from backend.auth.permissions import authorize_project_resource, require_minimum_role
 from backend.core.security import validate_safe_identifier
 from backend.schemas.artifacts_api import ArtifactMetadataResponse, ExportCreateRequest
 
@@ -102,10 +103,11 @@ def _serve_artifact_response(
 def list_analysis_artifacts(
     analysis_id: str,
     kind: str | None = Query(default=None),
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> list[dict]:
     validate_safe_identifier(analysis_id, label="analysis_id")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
     container.analysis_service.get_analysis_status(analysis_id)
     return container.artifact_service.list_artifacts(analysis_id, kind=kind)
 
@@ -135,7 +137,7 @@ def get_artifact_metadata(
 def download_artifact_default(
     artifact_id: str,
     request: Request,
-    actor: dict = Depends(require_mutation_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> Response:
     return _serve_artifact_response(
@@ -172,6 +174,8 @@ def create_analysis_export(
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(analysis_id, label="analysis_id")
+    require_minimum_role(actor, "RESEARCHER", action="create_analysis_export")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="RESEARCHER")
     return container.analysis_service.request_export(analysis_id, body.model_dump())
 
 
@@ -179,10 +183,11 @@ def create_analysis_export(
 def get_analysis_exports(
     analysis_id: str,
     download_zip: bool = Query(default=False),
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> object:
     validate_safe_identifier(analysis_id, label="analysis_id")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
     container.analysis_service.get_analysis_status(analysis_id)
     arts = container.artifact_service.list_artifacts(analysis_id)
     zips = [a for a in arts if a["kind"] == "export_zip"]

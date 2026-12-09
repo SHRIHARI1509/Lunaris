@@ -19,8 +19,9 @@ from backend.repositories.base import (
 )
 from backend.services.artifact_service import ArtifactService
 from backend.services.dataset_service import DatasetService
+from backend.services.evidence_cache import PersistentEvidenceCache
 from backend.services.model_service import ModelRegistryService
-from science.geospatial.raster import load_raster_product
+from science.geospatial.raster import RasterProduct, load_raster_product
 from science.geospatial.registration import register_terrain_layers
 from science.hazards.thresholds import HazardThresholdConfig
 from science.integration import (
@@ -108,6 +109,7 @@ class ScienceCoordinatorService:
         artifact_service: ArtifactService,
         storage: ArtifactStorageBackend,
         boulder_spatial_repo: BoulderSpatialRepository | None = None,
+        metrics: Any | None = None,
     ) -> None:
         self._settings = settings
         self._analysis_repo = analysis_repo
@@ -118,8 +120,11 @@ class ScienceCoordinatorService:
         self._artifacts = artifact_service
         self._storage = storage
         self._boulder_spatial_repo = boulder_spatial_repo
+        self._metrics = metrics
 
         self._engine = LunarisScienceEngine(repo_root=settings.repo_root)
+        self._evidence_cache = PersistentEvidenceCache(storage=storage)
+        self._last_evidence_cache_event: dict[str, Any] = {}
         self._locks_guard = threading.Lock()
         self._analysis_locks: dict[str, threading.RLock] = {}
 
@@ -256,13 +261,17 @@ class ScienceCoordinatorService:
             )
 
         if self._boulder_spatial_repo is not None:
-            self._boulder_spatial_repo.upsert_boulders_for_revision(
-                analysis_id=aid,
-                revision_id=rev.revision_id,
-                records=[r.to_dict() for r in rev.active_records],
-            )
+            existing_spatial = self._boulder_spatial_repo.list_for_revision(aid, rev.revision_id, limit=1)
+            if not existing_spatial:
+                self._boulder_spatial_repo.upsert_boulders_for_revision(
+                    analysis_id=aid,
+                    revision_id=rev.revision_id,
+                    records=[r.to_dict() for r in rev.active_records],
+                )
 
         dashboard = self._engine.get_evidence_dashboard(aid)
+        if self._settings.evidence_cache_enabled:
+            self._persist_evidence_snapshots(session)
         self._analysis_repo.update_state(
             aid,
             execution_state=session.execution_status.state,
@@ -279,8 +288,102 @@ class ScienceCoordinatorService:
             evidence_json=dashboard,
         )
 
+    def _load_raster_with_cache(
+        self,
+        dataset_id: str,
+        role_key: str,
+        path: Path,
+        *,
+        expected_role: str,
+        assumed_gsd_m_per_px: float | None = None,
+    ) -> RasterProduct:
+        if self._settings.evidence_cache_enabled:
+            cached, _ = self._evidence_cache.try_load_raster(dataset_id, role_key, path)
+            if cached is not None:
+                if self._metrics is not None:
+                    self._metrics.inc("raster_cache_hits")
+                return cached
+        if self._metrics is not None:
+            self._metrics.inc("raster_cache_misses")
+        rp = load_raster_product(
+            path,
+            expected_role=expected_role,
+            assumed_gsd_m_per_px=assumed_gsd_m_per_px,
+        )
+        if self._settings.evidence_cache_enabled:
+            self._evidence_cache.save_raster(dataset_id, role_key, rp)
+        return rp
+
+    def _persist_evidence_snapshots(self, session: AnalysisSession) -> None:
+        import hashlib
+
+        aid = session.analysis_id
+        ds_id = session.request.region_id or aid
+        rev = session.revision_history.active_revision
+        try:
+            if not self._storage.exists(f"cache/rasters/{ds_id}/imagery.json"):
+                self._evidence_cache.save_raster(ds_id, "imagery", session.source_raster)
+            if session.dem is not None and not self._storage.exists(f"cache/rasters/{ds_id}/dem.json"):
+                self._evidence_cache.save_raster(ds_id, "dem", session.dem)
+            if session.coverage is not None and not self._storage.exists(f"cache/rasters/{ds_id}/coverage.json"):
+                self._evidence_cache.save_raster(ds_id, "coverage", session.coverage)
+            if session.registration is not None and not self._storage.exists(f"analyses/{aid}/registration_cache.json"):
+                self._evidence_cache.save_registration(
+                    aid,
+                    src_sha256=session.source_raster.sha256,
+                    dem_sha256=session.dem.sha256 if session.dem else None,
+                    cov_sha256=session.coverage.sha256 if session.coverage else None,
+                    reg=session.registration,
+                )
+            ev_prefix = f"analyses/{aid}/revisions/{rev.revision_id}/evidence_cache"
+            ev = session.hazard_result.evidence
+            already_cached = False
+            if self._storage.exists(f"{ev_prefix}.json"):
+                try:
+                    prev_m = json.loads(self._storage.read_bytes(f"{ev_prefix}.json").decode("utf-8"))
+                    already_cached = (
+                        prev_m.get("catalogue_digest") == rev.catalogue_digest
+                        and prev_m.get("evidence_cache_key") == ev.cache_key
+                    )
+                except Exception:
+                    already_cached = False
+            if already_cached:
+                return
+            cfg = session.hazard_result.classification.threshold_config
+            grid_key = f"{session.source_raster.sha256}_{cfg.cell_size_m}_{session.coverage.sha256 if session.coverage else 'none'}"
+            vis_key: str | None = None
+            vis_obj = None
+            if session.uncertainty_result is not None:
+                vcfg = session.request.visibility_config
+                vis_key = hashlib.sha256(
+                    json.dumps(
+                        {
+                            "src": session.source_raster.sha256,
+                            "cov": session.coverage.sha256 if session.coverage else None,
+                            "grid": f"{ev.grid.width}x{ev.grid.height}@{ev.grid.cell_size_x_m}",
+                            "vis": vcfg.version,
+                            "win": vcfg.local_contrast_window_px,
+                            "dq": vcfg.dark_quantile,
+                            "solar": vcfg.has_validated_solar_geometry,
+                        },
+                        sort_keys=True,
+                    ).encode("utf-8")
+                ).hexdigest()[:20]
+                vis_obj = session.uncertainty_result.visibility
+            self._evidence_cache.save_evidence_layers(
+                analysis_id=aid,
+                revision_id=rev.revision_id,
+                catalogue_digest=rev.catalogue_digest,
+                grid_key=grid_key,
+                evidence=ev,
+                visibility_key=vis_key,
+                visibility=vis_obj,
+            )
+        except Exception:
+            pass
+
     def ensure_session_loaded(self, analysis_id: str) -> AnalysisSession:
-        """Return live `AnalysisSession` or seamlessly reconstruct it from SQLite after restart."""
+        """Return live `AnalysisSession` or seamlessly reconstruct it from SQLite + verified evidence cache."""
         try:
             return self._engine.get_analysis(analysis_id)
         except KeyError:
@@ -301,20 +404,53 @@ class ScienceCoordinatorService:
                     detail=f"Analysis '{analysis_id}' is in state '{row['execution_state']}' and has no completed baseline snapshot yet.",
                 )
 
-            files = self._datasets.resolve_internal_files(row["dataset_id"])
-            ds_meta = self._datasets.get_dataset_metadata(row["dataset_id"])
-            src_raster = load_raster_product(
+            dataset_id = row["dataset_id"]
+            files = self._datasets.resolve_internal_files(dataset_id)
+            ds_meta = self._datasets.get_dataset_metadata(dataset_id)
+            src_raster = self._load_raster_with_cache(
+                dataset_id,
+                "imagery",
                 files["imagery"],
                 expected_role="orthomosaic_imagery",
                 assumed_gsd_m_per_px=ds_meta.get("gsd_m_per_px"),
             )
-            dem_raster = load_raster_product(files["dem"], expected_role="dem_elevation_m") if files["dem"] else None
-            cov_raster = load_raster_product(files["coverage"], expected_role="discrete_coverage_mask") if files["coverage"] else None
-            reg = (
-                register_terrain_layers(src_raster, dem=dem_raster, coverage=cov_raster, repo_root=str(self._settings.repo_root))
-                if (dem_raster is not None and src_raster.georeferenced)
+            dem_raster = (
+                self._load_raster_with_cache(dataset_id, "dem", files["dem"], expected_role="dem_elevation_m")
+                if files["dem"]
                 else None
             )
+            cov_raster = (
+                self._load_raster_with_cache(
+                    dataset_id, "coverage", files["coverage"], expected_role="discrete_coverage_mask"
+                )
+                if files["coverage"]
+                else None
+            )
+
+            reg = None
+            if dem_raster is not None and src_raster.georeferenced:
+                if self._settings.evidence_cache_enabled:
+                    reg, _ = self._evidence_cache.try_load_registration(
+                        analysis_id,
+                        src_sha256=src_raster.sha256,
+                        dem_sha256=dem_raster.sha256,
+                        cov_sha256=cov_raster.sha256 if cov_raster else None,
+                    )
+                if reg is None:
+                    reg = register_terrain_layers(
+                        src_raster,
+                        dem=dem_raster,
+                        coverage=cov_raster,
+                        repo_root=str(self._settings.repo_root),
+                    )
+                    if self._settings.evidence_cache_enabled:
+                        self._evidence_cache.save_registration(
+                            analysis_id,
+                            src_sha256=src_raster.sha256,
+                            dem_sha256=dem_raster.sha256,
+                            cov_sha256=cov_raster.sha256 if cov_raster else None,
+                            reg=reg,
+                        )
 
             base_path = self._storage.resolve_local_path(row["baseline_snapshot_key"])
             baseline_analysis = _load_cached_boulder_analysis(
@@ -324,6 +460,40 @@ class ScienceCoordinatorService:
                 coverage=cov_raster,
                 registration=reg,
             )
+
+            revs = self._revision_repo.list_for_analysis(analysis_id)
+            if self._settings.evidence_cache_enabled and revs:
+                # Prime in-memory Stage 03C/03D evidence caches from verified NPZ snapshots
+                primed_any = False
+                for rrow in revs:
+                    ev_bundle, rej_reason = self._evidence_cache.try_load_evidence_layers(
+                        analysis_id=analysis_id,
+                        revision_id=rrow["revision_id"],
+                        expected_catalogue_digest=rrow["catalogue_digest"],
+                    )
+                    if ev_bundle is not None:
+                        primed_any = True
+                        ev_obj = ev_bundle["evidence"]
+                        gkey = ev_bundle["grid_key"]
+                        ekey = ev_bundle["evidence_cache_key"]
+                        self._engine._hazard_pipeline._grid_cache[gkey] = ev_obj.grid
+                        self._engine._hazard_pipeline._evidence_cache[ekey] = ev_obj
+                        self._engine._uncertainty_pipeline._hazard_pipeline._grid_cache[gkey] = ev_obj.grid
+                        self._engine._uncertainty_pipeline._hazard_pipeline._evidence_cache[ekey] = ev_obj
+                        if ev_bundle.get("visibility_key") and ev_bundle.get("visibility") is not None:
+                            self._engine._uncertainty_pipeline._visibility_cache[ev_bundle["visibility_key"]] = ev_bundle[
+                                "visibility"
+                            ]
+                        self._last_evidence_cache_event = {"analysis_id": analysis_id, "hit": True, "revision_id": rrow["revision_id"]}
+                    elif rej_reason and rej_reason != "evidence_cache_missing":
+                        self._last_evidence_cache_event = {
+                            "analysis_id": analysis_id,
+                            "hit": False,
+                            "revision_id": rrow["revision_id"],
+                            "reason": rej_reason,
+                        }
+                if self._metrics is not None:
+                    self._metrics.inc("evidence_cache_hits" if primed_any else "evidence_cache_misses")
 
             cfg = row["config"]
             ckpt_path = self._models.resolve_server_checkpoint_path(row["model_id"])
@@ -343,14 +513,18 @@ class ScienceCoordinatorService:
                 population_n_bootstrap=40,
                 analysis_id=analysis_id,
                 is_demonstration=row["is_demonstration"],
-                region_id=row["dataset_id"],
+                region_id=dataset_id,
             )
 
-            # Rehydrate baseline via engine cache (zero AI inference!)
-            session = self._engine.analyze_region(req, cached_analysis=baseline_analysis)
+            # Rehydrate baseline cleanly using cached rasters + registration + evidence layers (zero AI, zero geo subprocess!)
+            session = self._engine.analyze_region(
+                req,
+                cached_analysis=baseline_analysis,
+                cached_registration=reg,
+                cached_rasters=(src_raster, dem_raster, cov_raster),
+            )
 
             # Replay persisted revision lineage if active revision > rev_0000
-            revs = self._revision_repo.list_for_analysis(analysis_id)
             if len(revs) > 1:
                 for rrow in revs[1:]:
                     rsum = rrow["summary"]
@@ -385,5 +559,8 @@ class ScienceCoordinatorService:
                     session.revision_history.active_revision,
                     t0=0.0,
                 )
+
+            if self._settings.evidence_cache_enabled:
+                self._persist_evidence_snapshots(session)
 
             return session

@@ -4,9 +4,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import Request
+from fastapi import HTTPException, Request, status
 
+from backend.auth.permissions import LunarisRole, authorize_project_resource, require_minimum_role
 from backend.core.config import BackendSettings
+from backend.core.observability import BackendMetricsCollector
 from backend.core.security import InMemoryRateLimiter, resolve_caller_identity
 from backend.database import PostgresDatabase, apply_postgres_migrations, apply_sqlite_migrations
 from backend.infrastructure import (
@@ -51,7 +53,9 @@ from backend.services import (
     ArtifactService,
     DatasetService,
     JobService,
+    ModelLifecycleManager,
     ModelRegistryService,
+    ReadinessCacheService,
     ScienceCoordinatorService,
     VisualizationService,
 )
@@ -70,6 +74,9 @@ class AppContainer:
     queue_adapter: JobQueueBackend
     worker_service: ScientificWorkerService | None
     rate_limiter: InMemoryRateLimiter
+    metrics: BackendMetricsCollector
+    readiness_service: ReadinessCacheService
+    model_lifecycle: ModelLifecycleManager
     project_repo: ProjectRepository
     dataset_repo: DatasetRepository
     model_repo: ModelRepository
@@ -145,6 +152,9 @@ def build_app_container(
         boulder_spatial_repo = SQLiteBoulderSpatialRepository(db)
 
     model_svc = ModelRegistryService(settings=cfg, model_repo=model_repo)
+    metrics_collector = BackendMetricsCollector()
+    readiness_svc = ReadinessCacheService(settings=cfg)
+    model_lifecycle = ModelLifecycleManager(settings=cfg)
     dataset_svc = DatasetService(settings=cfg, dataset_repo=dataset_repo, storage=storage)
     artifact_svc = ArtifactService(settings=cfg, artifact_repo=artifact_repo, storage=storage)
     science_svc = ScienceCoordinatorService(
@@ -157,6 +167,7 @@ def build_app_container(
         artifact_service=artifact_svc,
         storage=storage,
         boulder_spatial_repo=boulder_spatial_repo,
+        metrics=metrics_collector,
     )
 
     worker_svc: ScientificWorkerService | None = None
@@ -172,7 +183,7 @@ def build_app_container(
         assert worker_svc is not None, "Local queue backend requires start_worker=True."
         queue_adapter = LocalPersistentQueueAdapter(worker_svc.submit_local)
 
-    job_svc = JobService(settings=cfg, job_repo=job_repo, queue_adapter=queue_adapter)
+    job_svc = JobService(settings=cfg, job_repo=job_repo, queue_adapter=queue_adapter, metrics=metrics_collector)
     analysis_svc = AnalysisService(
         settings=cfg,
         analysis_repo=analysis_repo,
@@ -200,6 +211,9 @@ def build_app_container(
         queue_adapter=queue_adapter,
         worker_service=worker_svc,
         rate_limiter=rate_limiter,
+        metrics=metrics_collector,
+        readiness_service=readiness_svc,
+        model_lifecycle=model_lifecycle,
         project_repo=project_repo,
         dataset_repo=dataset_repo,
         model_repo=model_repo,
@@ -247,3 +261,92 @@ def require_mutation_access(request: Request) -> dict[str, Any]:
         require_mutation_access=True,
         membership_lookup=container.project_repo.get_user_memberships,
     )
+
+
+def authorize_dataset_access(
+    dataset_id: str,
+    actor: dict[str, Any],
+    container: AppContainer,
+    *,
+    minimum_role: LunarisRole = "VIEWER",
+) -> dict[str, Any]:
+    """Verify object-level project/ownership authorization for a dataset cleanly."""
+    raw = container.dataset_repo.get(dataset_id)
+    if raw is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Unknown dataset_id: {dataset_id}")
+    authorize_project_resource(
+        actor,
+        resource_project_id=raw.get("project_id"),
+        resource_owner_id=raw.get("owner_user_id"),
+        minimum_role=minimum_role,
+        is_public_demo=(dataset_id == "apollo17"),
+    )
+    return raw
+
+
+def authorize_analysis_access(
+    analysis_id: str,
+    actor: dict[str, Any],
+    container: AppContainer,
+    *,
+    minimum_role: LunarisRole = "VIEWER",
+) -> dict[str, Any]:
+    """Verify object-level project/ownership authorization for an analysis cleanly."""
+    raw = container.analysis_repo.get(analysis_id)
+    if raw is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Unknown analysis_id: {analysis_id}")
+    authorize_project_resource(
+        actor,
+        resource_project_id=raw.get("project_id"),
+        resource_owner_id=raw.get("owner_user_id"),
+        minimum_role=minimum_role,
+        is_public_demo=bool(raw.get("is_demonstration", False)),
+    )
+    return raw
+
+
+def authorize_job_access(
+    job_id: str,
+    actor: dict[str, Any],
+    container: AppContainer,
+    *,
+    minimum_role: LunarisRole = "VIEWER",
+) -> dict[str, Any]:
+    """Verify object-level authorization for a job via its parent analysis cleanly."""
+    job = container.job_repo.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Unknown job_id: {job_id}")
+    authorize_analysis_access(job["analysis_id"], actor, container, minimum_role=minimum_role)
+    return job
+
+
+def resolve_upload_project_scope(
+    actor: dict[str, Any],
+    requested_project_id: str | None = None,
+    *,
+    minimum_role: LunarisRole = "RESEARCHER",
+) -> tuple[str, str]:
+    """Resolve authenticated `(project_id, owner_user_id)` without trusting spoofs."""
+    require_minimum_role(actor, minimum_role, action="create project resource")
+    owner_id = str(actor.get("actor_id") or "local_demo")
+    auth_mode = str(actor.get("auth_mode") or "local_demo")
+    if auth_mode in ("local_demo", "token"):
+        return requested_project_id or "proj_local_demo", owner_id
+
+    project_roles = dict(actor.get("project_roles") or {})
+    if requested_project_id:
+        authorize_project_resource(
+            actor,
+            resource_project_id=requested_project_id,
+            resource_owner_id=None,
+            minimum_role=minimum_role,
+            is_public_demo=False,
+        )
+        return requested_project_id, owner_id
+
+    from backend.auth.permissions import ROLE_RANK
+
+    for pid, role_name in project_roles.items():
+        if ROLE_RANK.get(str(role_name).upper(), 0) >= ROLE_RANK[minimum_role]:
+            return pid, owner_id
+    return f"proj_user_{owner_id.replace(':', '_')[:24]}", owner_id

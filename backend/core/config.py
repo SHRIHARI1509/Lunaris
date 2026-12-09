@@ -23,7 +23,7 @@ class BackendSettings(BaseSettings):
     )
 
     app_name: str = "LUNARIS Core Scientific API"
-    app_version: str = "3.1.0-stage04cd"
+    app_version: str = "3.1.0-stage04ef"
     deployment_profile: Literal["LOCAL_DEMO", "CLOUD"] = "LOCAL_DEMO"
     environment: Literal["development", "test", "production"] = "development"
 
@@ -74,7 +74,17 @@ class BackendSettings(BaseSettings):
     supabase_jwt_audience: str = "authenticated"
     max_upload_bytes: int = 64 * 1024 * 1024  # 64 MiB
     max_decoded_pixels: int = 16_000_000  # 16 MP guard against decompression bombs
+    max_raster_dimension_px: int = 8192
+    max_raster_bands: int = 8
+    max_polygon_vertices: int = 512
     max_tile_size_px: int = 512
+    max_pending_jobs: int = 16
+    max_concurrent_analyses: int = 4
+    max_export_bytes: int = 256 * 1024 * 1024  # 256 MiB
+    readiness_cache_ttl_sec: float = 30.0
+    model_cache_capacity: int = 1
+    evidence_cache_enabled: bool = True
+    metrics_enabled: bool = True
     rate_limit_requests_per_min: int = 300
     expose_internal_paths: bool = False  # Strictly False in API responses!
 
@@ -139,5 +149,10 @@ class BackendSettings(BaseSettings):
             "supabase_configured": bool(self.supabase_url or self.supabase_jwt_secret),
             "max_upload_bytes": self.max_upload_bytes,
             "max_decoded_pixels": self.max_decoded_pixels,
+            "max_raster_dimension_px": self.max_raster_dimension_px,
+            "max_pending_jobs": self.max_pending_jobs,
+            "readiness_cache_ttl_sec": self.readiness_cache_ttl_sec,
+            "model_cache_capacity": self.model_cache_capacity,
+            "evidence_cache_enabled": self.evidence_cache_enabled,
             "cors_origins": list(self.cors_origins),
         }

@@ -22,10 +22,12 @@ class JobService:
         settings: BackendSettings,
         job_repo: JobRepository,
         queue_adapter: JobQueueBackend,
+        metrics: Any | None = None,
     ) -> None:
         self._settings = settings
         self._repo = job_repo
         self._queue = queue_adapter
+        self._metrics = metrics
 
     def enqueue_job(
         self,
@@ -40,6 +42,26 @@ class JobService:
             active = self._repo.find_active_for_analysis(analysis_id, job_type)
             if active is not None:
                 return active, True
+
+        total_active = self._repo.count_active_jobs()
+        if total_active >= self._settings.max_pending_jobs:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    f"Pending queue limit reached ({total_active}/{self._settings.max_pending_jobs} active jobs); "
+                    "retry after existing jobs finish."
+                ),
+            )
+        if job_type == "ANALYZE_REGION":
+            active_an = self._repo.count_active_jobs("ANALYZE_REGION")
+            if active_an >= self._settings.max_concurrent_analyses:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=(
+                        f"Concurrent analysis workload limit reached ({active_an}/{self._settings.max_concurrent_analyses}); "
+                        "retry shortly."
+                    ),
+                )
 
         ok_q, reason = self._queue.is_available()
         if not ok_q:
@@ -62,6 +84,8 @@ class JobService:
             "initial_message": f"Accepted {job_type} on {self._queue.backend_name} queue.",
         }
         self._repo.create(rec)
+        if self._metrics is not None:
+            self._metrics.inc("jobs_enqueued_total")
         self._queue.enqueue(job_id, job_type=job_type, timeout_sec=self._settings.job_timeout_sec)
         created = self._repo.get(job_id)
         assert created is not None
