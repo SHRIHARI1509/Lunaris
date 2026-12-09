@@ -26,6 +26,12 @@ def assess_landing_mission_gate(
             f"only {nominal_px:.2f} px at GSD={gsd:.2f} m/px (< 3.0 px physical resolution boundary)."
         )
         actions.append("Supply higher-resolution imagery (GSD <= 0.30 m/px for sub-metre obstacles) or raise min_hazardous_obstacle_m.")
+    elif nominal_px is not None and nominal_px < 5.0:
+        limitations.append(
+            f"PROVISIONAL_SUB_5PX_BAND: min_hazardous_obstacle_m={profile.min_hazardous_obstacle_m:.2f} m spans "
+            f"{nominal_px:.2f} px at GSD={gsd:.2f} m/px (< 5.0 px provisional screening band in TECHNICAL_LOCK Section 3; "
+            "neither 3 px nor 5 px constitutes empirically validated detectability)."
+        )
 
     if not evidence.g1_validated:
         msg = (
@@ -72,6 +78,7 @@ def assess_landing_mission_gate(
         or (profile.require_vertical_clearance_evidence and not evidence.height_available)
     )
 
+    sub_5px = bool(nominal_px is not None and nominal_px < 5.0)
     if any("MISSION_REQUIREMENTS_UNSUPPORTED" in b for b in blocking):
         return LandingGateAssessment(
             outcome_status="UNSUPPORTED",
@@ -85,6 +92,7 @@ def assess_landing_mission_gate(
             g1_validated=evidence.g1_validated,
             height_evidence_available=evidence.height_available,
             terrain_evidence_available=evidence.terrain_available,
+            provisional_five_px_band_warning=sub_5px,
         )
 
     if blocking:
@@ -101,6 +109,7 @@ def assess_landing_mission_gate(
             g1_validated=evidence.g1_validated,
             height_evidence_available=evidence.height_available,
             terrain_evidence_available=evidence.terrain_available,
+            provisional_five_px_band_warning=sub_5px,
         )
 
     return LandingGateAssessment(
@@ -115,6 +124,7 @@ def assess_landing_mission_gate(
         g1_validated=evidence.g1_validated,
         height_evidence_available=evidence.height_available,
         terrain_evidence_available=evidence.terrain_available,
+        provisional_five_px_band_warning=sub_5px,
     )
 
 
@@ -129,10 +139,15 @@ def assess_rover_mission_gate(
     blocking: list[str] = []
     limitations: list[str] = []
 
-    if gsd is not None and (profile.min_hazardous_obstacle_m / gsd) < 2.0:
+    if gsd is not None and (profile.min_hazardous_obstacle_m / gsd) < 3.0:
         blocking.append(
             f"MISSION_REQUIREMENTS_UNSUPPORTED: Rover obstacle floor {profile.min_hazardous_obstacle_m:.2f} m "
-            f"is {profile.min_hazardous_obstacle_m / gsd:.2f} px at GSD={gsd:.2f} m/px."
+            f"is {profile.min_hazardous_obstacle_m / gsd:.2f} px at GSD={gsd:.2f} m/px (< 3.0 px physical resolution boundary)."
+        )
+    elif gsd is not None and (profile.min_hazardous_obstacle_m / gsd) < 5.0:
+        limitations.append(
+            f"PROVISIONAL_SUB_5PX_BAND: Rover obstacle floor {profile.min_hazardous_obstacle_m:.2f} m spans "
+            f"{profile.min_hazardous_obstacle_m / gsd:.2f} px (< 5.0 px provisional screening band; not empirically validated)."
         )
 
     if profile.require_terrain_evidence and not evidence.terrain_available:

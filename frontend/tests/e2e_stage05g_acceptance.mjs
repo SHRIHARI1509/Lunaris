@@ -277,10 +277,29 @@ async function runChromeAcceptance() {
     // ---------------- WORKFLOW D: Scientific Export Bundle & ZIP Verification ----------------
     await page.getByRole("button", { name: "Exports", exact: true }).click();
     const tExp0 = performance.now();
+    const exportPostPromise = page.waitForResponse(
+      (res) => res.url().includes("/exports") && res.request().method() === "POST",
+      { timeout: 15000 }
+    );
     await page.getByRole("button", { name: /Generate Scientific Export/i }).click();
-    // Wait specifically for the active GENERATE_EXPORT job to reach terminal COMPLETED (not just a prior cached Download ZIP link)
+    const exportPostRes = await exportPostPromise;
+    const exportAccepted = await exportPostRes.json();
+    const exportJobId = exportAccepted.job_id;
     await page.getByText("GENERATE_EXPORT", { exact: true }).waitFor({ timeout: 10000 });
-    await page.getByText("Phase: COMPLETED", { exact: true }).waitFor({ timeout: 45000 });
+    // Poll actual backend job state up to 90s instead of brittle fixed 45s UI sleep
+    const deadlineMs = Date.now() + 90000;
+    while (Date.now() < deadlineMs) {
+      const jobState = await page.evaluate(async (jid) => {
+        const r = await fetch(`http://127.0.0.1:8000/v1/jobs/${jid}`);
+        return r.ok ? r.json() : null;
+      }, exportJobId);
+      if (jobState?.status === "COMPLETED") break;
+      if (jobState?.status === "FAILED" || jobState?.status === "CANCELLED") {
+        throw new Error(`Export job ${exportJobId} ended unexpectedly: ${jobState.status}`);
+      }
+      await page.waitForTimeout(500);
+    }
+    await page.getByText("Phase: COMPLETED", { exact: true }).waitFor({ timeout: 20000 });
     const zipLink = page.getByRole("link", { name: /Download ZIP/i });
     await zipLink.waitFor({ timeout: 15000 });
     results.timings.exportGenerateMs = Math.round(performance.now() - tExp0);

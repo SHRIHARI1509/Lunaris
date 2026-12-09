@@ -150,6 +150,10 @@ class BaselineComparisonRecord:
     representative_pose_xy_theta: tuple[float, float, float] | None
     representative_pose_px: tuple[float, float] | None
     notes: tuple[str, ...] = field(default_factory=tuple)
+    positions_examined: int | None = None
+    poses_evaluated: int | None = None
+    denominator_label: str = "coarse_grid_centers"
+    coarse_domain_acceptance_fraction: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -173,6 +177,11 @@ class LandingGateAssessment:
     g1_validated: bool
     height_evidence_available: bool
     terrain_evidence_available: bool
+    provisional_five_px_band_warning: bool = False
+    detectability_boundary_note: str = (
+        "3.0 px hard minimum physical geometry cutoff; 3.0-5.0 px sits below the locked "
+        "provisional 5-pixel development band and is NOT empirically validated detectability."
+    )
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

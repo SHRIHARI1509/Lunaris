@@ -24,8 +24,9 @@ def format_candidate_explanation(
     if ev.feasible:
         return (
             f"{prefix}Pose ({ev.x_m:.1f} m, {ev.y_m:.1f} m, {ev.theta_deg:.0f} deg) passed exact 2D footprint, "
-            f"landing-foot, coverage ({ev.observed_coverage_fraction*100:.1f}%), and unknown exposure "
-            f"({ev.unknown_exposure_fraction*100:.1f}%) constraints with {obs_str}; max footprint slope {slope_str}."
+            f"landing-foot, coverage ({ev.observed_coverage_fraction*100:.1f}%), and local spatial unknown overlap "
+            f"({ev.unknown_exposure_fraction*100:.1f}%) constraints with {obs_str}; max footprint slope {slope_str}. "
+            "(Zero local unknown overlap does NOT resolve scene-wide G1/height limitations.)"
         )
     return (
         f"{prefix}Pose ({ev.x_m:.1f} m, {ev.y_m:.1f} m, {ev.theta_deg:.0f} deg) rejected by constraints "

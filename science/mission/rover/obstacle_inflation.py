@@ -23,7 +23,8 @@ class InflatedObstacleField:
     inflated_mask: np.ndarray  # bool (H, W)
     distance_to_inflated_m: np.ndarray  # float32 (H, W)
     approximation_note: str = (
-        "Conservative circular rover envelope inflation: r_eff = (rover_width / 2) + horizontal_clearance_m."
+        "Conservative circumscribed circular rover envelope (unconstrained yaw): "
+        "r_eff = 0.5 * hypot(rover_width, rover_length) + horizontal_clearance_m."
     )
 
 

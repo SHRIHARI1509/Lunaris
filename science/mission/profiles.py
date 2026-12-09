@@ -212,12 +212,18 @@ class RoverProfile:
 
     @property
     def effective_inflation_radius_m(self) -> float:
-        """Conservative circular inflation radius `(rover_width / 2) + horizontal_clearance`."""
+        """Conservative circumscribed circular radius `0.5 * hypot(width, length) + horizontal_clearance` for unconstrained yaw."""
+        return 0.5 * math.hypot(self.rover_width_m, self.rover_length_m) + self.horizontal_clearance_m
+
+    @property
+    def half_width_only_radius_m(self) -> float:
         return 0.5 * self.rover_width_m + self.horizontal_clearance_m
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["effective_inflation_radius_m"] = round(self.effective_inflation_radius_m, 4)
+        d["half_width_only_radius_m"] = round(self.half_width_only_radius_m, 4)
+        d["envelope_assumption"] = "circumscribed_2d_circle_unconstrained_yaw"
         return d
 
     def canonical_digest(self) -> str:

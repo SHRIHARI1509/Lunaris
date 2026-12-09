@@ -116,6 +116,10 @@ def evaluate_landing_baselines(
             representative_pose_xy_theta=(best.x_m, best.y_m, best.theta_deg),
             representative_pose_px=(round(rep_px[0], 2), round(rep_px[1], 2)),
             notes=notes,
+            positions_examined=centers_considered,
+            poses_evaluated=len(sample),
+            denominator_label="coarse_grid_centers",
+            coarse_domain_acceptance_fraction=round(len(coords) / float(max(1, centers_considered)), 4),
         )
 
     b_fixed = _audit_accepted_coords(
@@ -138,16 +142,18 @@ def evaluate_landing_baselines(
     )
 
     feas_exact = [e for e in exact_lunaris_evaluations if e.feasible]
+    unique_eval_positions = {(round(e.x_m, 4), round(e.y_m, 4)) for e in exact_lunaris_evaluations}
+    unique_feas_positions = {(round(e.x_m, 4), round(e.y_m, 4)) for e in feas_exact}
     best_exact = sorted(exact_lunaris_evaluations, key=candidate_sort_key)[0] if exact_lunaris_evaluations else None
     rep_px_exact = evidence.metric_to_pixel(best_exact.x_m, best_exact.y_m) if best_exact else None
     b_exact = BaselineComparisonRecord(
         method_id="lunaris_exact_footprint",
         method_label="LUNARIS Exact Oriented Footprint + Landing Feet + Unknown Screening",
         candidate_centers_considered=centers_considered,
-        method_accepted_positions=len(feas_exact),
-        exact_feasible_verified=len(feas_exact),
+        method_accepted_positions=len(unique_feas_positions),
+        exact_feasible_verified=len(unique_feas_positions),
         false_acceptance_count=0,
-        retained_candidate_fraction=round(len(feas_exact) / float(max(1, len(exact_lunaris_evaluations))), 4),
+        retained_candidate_fraction=round(len(unique_feas_positions) / float(max(1, len(unique_eval_positions))), 4),
         best_pose_nominal_clearance_m=best_exact.nominal_clearance_m if best_exact else None,
         best_pose_obstacle_intersection_m2=best_exact.mapped_obstacle_intersection_m2 if best_exact else None,
         best_pose_unknown_fraction=best_exact.unknown_exposure_fraction if best_exact else None,
@@ -156,8 +162,13 @@ def evaluate_landing_baselines(
         representative_pose_px=(round(rep_px_exact[0], 2), round(rep_px_exact[1], 2)) if rep_px_exact else None,
         notes=(
             "Deterministic exact Shapely STRtree verification across body, landing feet, clearance buffer, unknown mask & DEM slope.",
+            f"Evaluated {len(exact_lunaris_evaluations)} poses across {len(unique_eval_positions)} unique centers (denominator separated from {centers_considered} scalar grid centers).",
             "Does NOT replace Monte Carlo touchdown exposure simulation (Stage 06D) or prove unseen safety.",
         ),
+        positions_examined=len(unique_eval_positions),
+        poses_evaluated=len(exact_lunaris_evaluations),
+        denominator_label="bounded_exact_unique_centers",
+        coarse_domain_acceptance_fraction=round(len(unique_feas_positions) / float(max(1, centers_considered)), 4),
     )
 
     return b_fixed, b_center, b_exact
