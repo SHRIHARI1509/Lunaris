@@ -13,6 +13,7 @@ from backend.core.config import BackendSettings
 from backend.infrastructure.storage import ArtifactStorageBackend
 from backend.repositories.base import (
     AnalysisRepository,
+    BoulderSpatialRepository,
     HazardVersionRepository,
     RevisionRepository,
 )
@@ -106,6 +107,7 @@ class ScienceCoordinatorService:
         model_service: ModelRegistryService,
         artifact_service: ArtifactService,
         storage: ArtifactStorageBackend,
+        boulder_spatial_repo: BoulderSpatialRepository | None = None,
     ) -> None:
         self._settings = settings
         self._analysis_repo = analysis_repo
@@ -115,6 +117,7 @@ class ScienceCoordinatorService:
         self._models = model_service
         self._artifacts = artifact_service
         self._storage = storage
+        self._boulder_spatial_repo = boulder_spatial_repo
 
         self._engine = LunarisScienceEngine(repo_root=settings.repo_root)
         self._locks_guard = threading.Lock()
@@ -250,6 +253,13 @@ class ScienceCoordinatorService:
                     "config": session.hazard_result.classification.threshold_config.to_dict(),
                     "hazard_summary": session.manifest["hazards"],
                 }
+            )
+
+        if self._boulder_spatial_repo is not None:
+            self._boulder_spatial_repo.upsert_boulders_for_revision(
+                analysis_id=aid,
+                revision_id=rev.revision_id,
+                records=[r.to_dict() for r in rev.active_records],
             )
 
         dashboard = self._engine.get_evidence_dashboard(aid)

@@ -23,7 +23,8 @@ class BackendSettings(BaseSettings):
     )
 
     app_name: str = "LUNARIS Core Scientific API"
-    app_version: str = "3.1.0-stage04ab"
+    app_version: str = "3.1.0-stage04cd"
+    deployment_profile: Literal["LOCAL_DEMO", "CLOUD"] = "LOCAL_DEMO"
     environment: Literal["development", "test", "production"] = "development"
 
     host: str = "127.0.0.1"
@@ -43,6 +44,17 @@ class BackendSettings(BaseSettings):
     artifact_storage_dir: Path | None = None
     upload_storage_dir: Path | None = None
 
+    # Database & cloud persistence (Stage 04C Vault)
+    database_backend: Literal["sqlite", "postgres"] = "sqlite"
+    database_url: str | None = None
+    storage_backend: Literal["local", "r2"] = "local"
+    r2_endpoint_url: str | None = None
+    r2_access_key_id: str | None = None
+    r2_secret_access_key: str | None = None
+    r2_bucket: str | None = None
+    r2_region: str = "auto"
+    r2_presign_ttl_sec: int = 300
+
     # Execution & queue settings
     queue_backend: Literal["local", "redis"] = "local"
     redis_url: str = "redis://127.0.0.1:6379/0"
@@ -52,11 +64,17 @@ class BackendSettings(BaseSettings):
     job_max_retries: int = 1
     heartbeat_interval_sec: float = 2.0
 
-    # Security & upload limits
-    auth_mode: Literal["local_demo", "token"] = "local_demo"
+    # Security, Supabase auth & upload/tile limits
+    auth_mode: Literal["local_demo", "token", "supabase"] = "local_demo"
     api_token: str | None = None
+    supabase_url: str | None = None
+    supabase_anon_key: str | None = None
+    supabase_service_role_key: str | None = None
+    supabase_jwt_secret: str | None = None
+    supabase_jwt_audience: str = "authenticated"
     max_upload_bytes: int = 64 * 1024 * 1024  # 64 MiB
     max_decoded_pixels: int = 16_000_000  # 16 MP guard against decompression bombs
+    max_tile_size_px: int = 512
     rate_limit_requests_per_min: int = 300
     expose_internal_paths: bool = False  # Strictly False in API responses!
 
@@ -71,25 +89,54 @@ class BackendSettings(BaseSettings):
         if self.upload_storage_dir is None:
             self.upload_storage_dir = self.runtime_data_dir / "uploads"
 
-        if self.environment == "production" or (self.host not in ("127.0.0.1", "localhost", "::1")):
-            if self.auth_mode != "token" or not (self.api_token and len(self.api_token) >= 12):
+        is_remote = (
+            self.deployment_profile == "CLOUD"
+            or self.environment == "production"
+            or (self.host not in ("127.0.0.1", "localhost", "::1"))
+        )
+        if is_remote:
+            if self.auth_mode == "local_demo":
+                raise ValueError(
+                    "Deploying CLOUD/production/remote requires LUNARIS_AUTH_MODE=token or supabase and strong credentials."
+                )
+            if self.auth_mode == "token" and not (self.api_token and len(self.api_token) >= 12):
                 raise ValueError(
                     "Deploying beyond localhost requires LUNARIS_AUTH_MODE=token and strong LUNARIS_API_TOKEN."
+                )
+            if self.auth_mode == "supabase" and not (self.supabase_jwt_secret or self.supabase_url):
+                raise ValueError(
+                    "CLOUD Supabase auth requires LUNARIS_SUPABASE_JWT_SECRET or LUNARIS_SUPABASE_URL."
+                )
+
+        if self.deployment_profile == "CLOUD":
+            if self.database_backend == "postgres" and not self.database_url:
+                raise ValueError("CLOUD postgres mode requires LUNARIS_DATABASE_URL.")
+            if self.storage_backend == "r2" and not (
+                self.r2_endpoint_url and self.r2_access_key_id and self.r2_secret_access_key and self.r2_bucket
+            ):
+                raise ValueError(
+                    "CLOUD r2 storage mode requires LUNARIS_R2_ENDPOINT_URL, LUNARIS_R2_ACCESS_KEY_ID, LUNARIS_R2_SECRET_ACCESS_KEY, and LUNARIS_R2_BUCKET."
                 )
         return self
 
     def redacted_summary(self) -> dict[str, object]:
-        """Return safe non-secret config view (never leaks tokens, Redis passwords, or host keys)."""
+        """Return safe non-secret config view (never leaks tokens, Redis passwords, R2 keys, or Supabase secrets)."""
         return {
             "app_name": self.app_name,
             "app_version": self.app_version,
+            "deployment_profile": self.deployment_profile,
             "environment": self.environment,
             "host": self.host,
             "port": self.port,
+            "database_backend": self.database_backend,
+            "database_url_configured": bool(self.database_url),
+            "storage_backend": self.storage_backend,
+            "r2_configured": bool(self.r2_endpoint_url and self.r2_bucket),
             "queue_backend": self.queue_backend,
             "worker_concurrency": self.worker_concurrency,
             "auth_mode": self.auth_mode,
             "api_token_configured": bool(self.api_token),
+            "supabase_configured": bool(self.supabase_url or self.supabase_jwt_secret),
             "max_upload_bytes": self.max_upload_bytes,
             "max_decoded_pixels": self.max_decoded_pixels,
             "cors_origins": list(self.cors_origins),

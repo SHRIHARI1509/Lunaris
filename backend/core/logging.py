@@ -11,7 +11,7 @@ from typing import Any
 correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("lunaris_correlation_id", default="-")
 
 _SECRET_PATTERN = re.compile(
-    r"(bearer\s+[A-Za-z0-9._\-]+|redis://[^:@\s]+:[^@\s]+@|token=[A-Za-z0-9._\-]+|api_key=[A-Za-z0-9._\-]+)",
+    r"(bearer\s+[A-Za-z0-9._\-]+|(?:redis|postgres|postgresql|rediss)://[^:@\s]+:[^@\s]+@|token=[A-Za-z0-9._\-]+|api_key=[A-Za-z0-9._\-]+)",
     flags=re.IGNORECASE,
 )
 

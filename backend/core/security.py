@@ -67,53 +67,17 @@ def resolve_caller_identity(
     settings: BackendSettings,
     *,
     require_mutation_access: bool = False,
+    membership_lookup: object | None = None,
 ) -> dict[str, object]:
-    """Enforce baseline auth policy & never confuse client-supplied strings with verified identity."""
-    auth_header = request.headers.get("authorization", "")
-    demo_hint = (request.headers.get("x-lunaris-demo-user") or "local_demo_operator").strip()
+    """Enforce baseline & Stage 04C auth policy without confusing client strings with verified identity."""
+    from backend.auth.identity import resolve_identity_from_request
 
-    if settings.auth_mode == "token":
-        expected = settings.api_token or ""
-        if not auth_header.lower().startswith("bearer "):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Authentication required: missing Bearer token.",
-            )
-        provided = auth_header[7:].strip()
-        if not expected or not hmac.compare_digest(provided, expected):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Invalid API token.",
-            )
-        return {
-            "actor_id": "authenticated_api_operator",
-            "auth_mode": "token",
-            "authenticated": True,
-        }
-
-    # local_demo mode: permit loopback/testclient only; block non-loopback forwarded hosts on mutations
-    forwarded = request.headers.get("x-forwarded-for", "")
-    client_host = request.client.host if request.client else "127.0.0.1"
-    is_loopback = client_host in ("127.0.0.1", "::1", "localhost", "testclient") and (
-        not forwarded or forwarded.split(",")[0].strip() in ("127.0.0.1", "::1", "localhost")
-    )
-    if require_mutation_access and not is_loopback:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Unauthenticated remote mutations blocked in local_demo mode.",
-        )
-    if auth_header.lower().startswith("bearer ") and settings.api_token:
-        # Reject wrong bearer if client explicitly sent one while configured
-        if not hmac.compare_digest(auth_header[7:].strip(), settings.api_token):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid API token.")
-
-    safe_demo = re.sub(r"[^A-Za-z0-9._\-]", "_", demo_hint)[:48] or "local_demo_operator"
-    return {
-        "actor_id": f"local_demo:{safe_demo}",
-        "auth_mode": "local_demo",
-        "authenticated": False,
-        "identity_disclaimer": "Unauthenticated localhost demo identity; NOT production auth.",
-    }
+    return resolve_identity_from_request(
+        request,
+        settings,
+        require_mutation_access=require_mutation_access,
+        membership_lookup=membership_lookup,
+    ).to_dict()
 
 
 def sanitize_error_detail(message: object, settings: BackendSettings) -> str:

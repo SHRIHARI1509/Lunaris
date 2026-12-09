@@ -34,17 +34,19 @@ class SQLiteDatasetRepository(DatasetRepository):
             conn.execute(
                 """
                 INSERT INTO datasets (
-                    dataset_id, name, tier, coordinate_system_mode, crs_id,
+                    dataset_id, project_id, owner_user_id, name, tier, coordinate_system_mode, crs_id,
                     width_px, height_px, gsd_m_per_px, imagery_sha256,
                     imagery_storage_key, dem_storage_key, coverage_storage_key,
                     metadata_json, is_immutable, created_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(dataset_id) DO UPDATE SET
                     name=excluded.name,
                     metadata_json=excluded.metadata_json
                 """,
                 (
                     record["dataset_id"],
+                    record.get("project_id", "proj_local_demo"),
+                    record.get("owner_user_id", "local_demo"),
                     record["name"],
                     record["tier"],
                     record["coordinate_system_mode"],
@@ -148,14 +150,16 @@ class SQLiteAnalysisRepository(AnalysisRepository):
             conn.execute(
                 """
                 INSERT INTO analyses (
-                    analysis_id, dataset_id, model_id, inference_profile, execution_mode,
+                    analysis_id, project_id, owner_user_id, dataset_id, model_id, inference_profile, execution_mode,
                     execution_state, idempotency_key, active_revision_id, hazard_version,
                     latest_job_id, baseline_snapshot_key, config_json, manifest_json,
                     evidence_json, is_demonstration, created_utc, updated_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record["analysis_id"],
+                    record.get("project_id", "proj_local_demo"),
+                    record.get("owner_user_id", "local_demo"),
                     record["dataset_id"],
                     record["model_id"],
                     record["inference_profile"],
@@ -532,10 +536,10 @@ class SQLiteArtifactRepository(ArtifactRepository):
             conn.execute(
                 """
                 INSERT INTO artifacts (
-                    artifact_id, analysis_id, revision_id, hazard_version,
+                    artifact_id, project_id, analysis_id, revision_id, hazard_version,
                     kind, relative_name, media_type, size_bytes, sha256,
                     storage_key, created_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(artifact_id) DO UPDATE SET
                     sha256=excluded.sha256,
                     size_bytes=excluded.size_bytes,
@@ -543,6 +547,7 @@ class SQLiteArtifactRepository(ArtifactRepository):
                 """,
                 (
                     record["artifact_id"],
+                    record.get("project_id", "proj_local_demo"),
                     record["analysis_id"],
                     record["revision_id"],
                     int(record.get("hazard_version", 1)),

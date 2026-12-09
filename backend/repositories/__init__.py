@@ -1,36 +1,64 @@
-"""Backend persistence repository interfaces and durable SQLite adapters."""
+"""Backend persistence repository interfaces and SQLite / PostgreSQL+PostGIS adapters."""
 from backend.repositories.base import (
     AnalysisRepository,
     ArtifactRepository,
+    BoulderSpatialRepository,
     DatasetRepository,
     HazardVersionRepository,
     JobRepository,
     ModelRepository,
+    ProjectRepository,
     RevisionRepository,
 )
-from backend.repositories.sqlite_repos import (
+from backend.repositories.postgres import (
+    PostgresAnalysisRepository,
+    PostgresArtifactRepository,
+    PostgresBoulderSpatialRepository,
+    PostgresDatasetRepository,
+    PostgresHazardVersionRepository,
+    PostgresJobRepository,
+    PostgresModelRepository,
+    PostgresProjectRepository,
+    PostgresRevisionRepository,
+)
+from backend.repositories.sqlite import (
     SQLiteAnalysisRepository,
     SQLiteArtifactRepository,
+    SQLiteBoulderSpatialRepository,
     SQLiteDatasetRepository,
     SQLiteHazardVersionRepository,
     SQLiteJobRepository,
     SQLiteModelRepository,
+    SQLiteProjectRepository,
     SQLiteRevisionRepository,
 )
 
 __all__ = [
     "AnalysisRepository",
     "ArtifactRepository",
+    "BoulderSpatialRepository",
     "DatasetRepository",
     "HazardVersionRepository",
     "JobRepository",
     "ModelRepository",
+    "PostgresAnalysisRepository",
+    "PostgresArtifactRepository",
+    "PostgresBoulderSpatialRepository",
+    "PostgresDatasetRepository",
+    "PostgresHazardVersionRepository",
+    "PostgresJobRepository",
+    "PostgresModelRepository",
+    "PostgresProjectRepository",
+    "PostgresRevisionRepository",
+    "ProjectRepository",
     "RevisionRepository",
     "SQLiteAnalysisRepository",
     "SQLiteArtifactRepository",
+    "SQLiteBoulderSpatialRepository",
     "SQLiteDatasetRepository",
     "SQLiteHazardVersionRepository",
     "SQLiteJobRepository",
     "SQLiteModelRepository",
+    "SQLiteProjectRepository",
     "SQLiteRevisionRepository",
 ]

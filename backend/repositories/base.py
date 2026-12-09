@@ -104,3 +104,41 @@ class ArtifactRepository(ABC):
     def get(self, artifact_id: str) -> dict[str, Any] | None: ...
     @abstractmethod
     def list_for_analysis(self, analysis_id: str, *, kind: str | None = None) -> list[dict[str, Any]]: ...
+
+
+class ProjectRepository(ABC):
+    """Multi-tenant user & project membership repository (Stage 04C)."""
+
+    @abstractmethod
+    def ensure_user(self, *, user_id: str, display_name: str, email: str | None = None, auth_provider: str = "local_demo") -> None: ...
+    @abstractmethod
+    def create_project(self, *, project_id: str, name: str, owner_user_id: str, is_public_demo: bool = False) -> None: ...
+    @abstractmethod
+    def get_project(self, project_id: str) -> dict[str, Any] | None: ...
+    @abstractmethod
+    def set_membership(self, *, project_id: str, user_id: str, role: str) -> None: ...
+    @abstractmethod
+    def get_user_memberships(self, user_id: str) -> dict[str, str]: ...
+
+
+class BoulderSpatialRepository(ABC):
+    """Lunar spatial boulder repository preserving IAU_2015:30100 & null heights (Stage 04C)."""
+
+    @abstractmethod
+    def upsert_boulders_for_revision(self, *, analysis_id: str, revision_id: str, records: list[dict[str, Any]]) -> int: ...
+    @abstractmethod
+    def list_for_revision(self, analysis_id: str, revision_id: str, *, limit: int = 500, offset: int = 0) -> list[dict[str, Any]]: ...
+    @abstractmethod
+    def query_spatial(
+        self,
+        analysis_id: str,
+        revision_id: str,
+        *,
+        bbox: tuple[float, float, float, float] | None = None,
+        intersect_polygon_xy: list[tuple[float, float]] | None = None,
+        near_point_xy: tuple[float, float] | None = None,
+        near_radius_m: float | None = None,
+        coord_space: str = "projected_m",
+        limit: int = 500,
+        offset: int = 0,
+    ) -> dict[str, Any]: ...

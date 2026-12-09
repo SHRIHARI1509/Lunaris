@@ -9,6 +9,7 @@ from backend.api.dependencies import (
     require_mutation_access,
     require_read_access,
 )
+from backend.auth.permissions import require_minimum_role
 from backend.core.security import validate_safe_identifier
 from backend.schemas.reviews_api import (
     ReviewRevisionAcceptedResponse,
@@ -39,6 +40,7 @@ def submit_review_revision(
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(analysis_id, label="analysis_id")
+    require_minimum_role(actor, "REVIEWER", action="submit_review_revision")
     return container.analysis_service.submit_review_revision(
         analysis_id,
         expected_parent_revision_id=body.expected_parent_revision_id,
@@ -59,6 +61,7 @@ def restore_revision(
 ) -> dict:
     validate_safe_identifier(analysis_id, label="analysis_id")
     validate_safe_identifier(revision_id, label="revision_id")
+    require_minimum_role(actor, "OWNER", action="restore_revision")
     return container.analysis_service.restore_revision(
         analysis_id,
         revision_id,

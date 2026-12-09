@@ -8,6 +8,7 @@ from fastapi import Request
 
 from backend.core.config import BackendSettings
 from backend.core.security import InMemoryRateLimiter, resolve_caller_identity
+from backend.database import PostgresDatabase, apply_postgres_migrations, apply_sqlite_migrations
 from backend.infrastructure import (
     ArtifactStorageBackend,
     JobQueueBackend,
@@ -17,12 +18,32 @@ from backend.infrastructure import (
     SQLiteDatabase,
 )
 from backend.repositories import (
+    AnalysisRepository,
+    ArtifactRepository,
+    BoulderSpatialRepository,
+    DatasetRepository,
+    HazardVersionRepository,
+    JobRepository,
+    ModelRepository,
+    PostgresAnalysisRepository,
+    PostgresArtifactRepository,
+    PostgresBoulderSpatialRepository,
+    PostgresDatasetRepository,
+    PostgresHazardVersionRepository,
+    PostgresJobRepository,
+    PostgresModelRepository,
+    PostgresProjectRepository,
+    PostgresRevisionRepository,
+    ProjectRepository,
+    RevisionRepository,
     SQLiteAnalysisRepository,
     SQLiteArtifactRepository,
+    SQLiteBoulderSpatialRepository,
     SQLiteDatasetRepository,
     SQLiteHazardVersionRepository,
     SQLiteJobRepository,
     SQLiteModelRepository,
+    SQLiteProjectRepository,
     SQLiteRevisionRepository,
 )
 from backend.services import (
@@ -33,6 +54,7 @@ from backend.services import (
     ModelRegistryService,
     ScienceCoordinatorService,
 )
+from backend.storage import ArtifactLifecycleManager, CloudflareR2Storage
 from backend.workers import ScientificWorkerService, register_worker_context
 
 
@@ -41,18 +63,21 @@ class AppContainer:
     """Wires repository, storage, queue, science engine & services cleanly."""
 
     settings: BackendSettings
-    db: SQLiteDatabase
+    db: Any
     storage: ArtifactStorageBackend
+    lifecycle_manager: ArtifactLifecycleManager
     queue_adapter: JobQueueBackend
     worker_service: ScientificWorkerService | None
     rate_limiter: InMemoryRateLimiter
-    dataset_repo: SQLiteDatasetRepository
-    model_repo: SQLiteModelRepository
-    analysis_repo: SQLiteAnalysisRepository
-    revision_repo: SQLiteRevisionRepository
-    hazard_repo: SQLiteHazardVersionRepository
-    job_repo: SQLiteJobRepository
-    artifact_repo: SQLiteArtifactRepository
+    project_repo: ProjectRepository
+    dataset_repo: DatasetRepository
+    model_repo: ModelRepository
+    analysis_repo: AnalysisRepository
+    revision_repo: RevisionRepository
+    hazard_repo: HazardVersionRepository
+    job_repo: JobRepository
+    artifact_repo: ArtifactRepository
+    boulder_spatial_repo: BoulderSpatialRepository
     model_service: ModelRegistryService
     dataset_service: DatasetService
     artifact_service: ArtifactService
@@ -72,18 +97,50 @@ def build_app_container(
     start_worker: bool = True,
 ) -> AppContainer:
     cfg = settings or BackendSettings()
-    assert cfg.sqlite_db_path is not None and cfg.artifact_storage_dir is not None
-    db = SQLiteDatabase(cfg.sqlite_db_path)
-    storage = LocalArtifactStorage(cfg.artifact_storage_dir)
+
+    if cfg.storage_backend == "r2":
+        assert cfg.r2_endpoint_url and cfg.r2_access_key_id and cfg.r2_secret_access_key and cfg.r2_bucket
+        storage: ArtifactStorageBackend = CloudflareR2Storage(
+            endpoint_url=cfg.r2_endpoint_url,
+            access_key_id=cfg.r2_access_key_id,
+            secret_access_key=cfg.r2_secret_access_key,
+            bucket=cfg.r2_bucket,
+            region=cfg.r2_region,
+            presign_ttl_sec=cfg.r2_presign_ttl_sec,
+            local_cache_dir=cfg.runtime_data_dir,
+        )
+    else:
+        assert cfg.artifact_storage_dir is not None
+        storage = LocalArtifactStorage(cfg.artifact_storage_dir)
+    lifecycle = ArtifactLifecycleManager(storage)
     rate_limiter = InMemoryRateLimiter(max_per_min=cfg.rate_limit_requests_per_min)
 
-    dataset_repo = SQLiteDatasetRepository(db)
-    model_repo = SQLiteModelRepository(db)
-    analysis_repo = SQLiteAnalysisRepository(db)
-    revision_repo = SQLiteRevisionRepository(db)
-    hazard_repo = SQLiteHazardVersionRepository(db)
-    job_repo = SQLiteJobRepository(db)
-    artifact_repo = SQLiteArtifactRepository(db)
+    if cfg.database_backend == "postgres":
+        assert cfg.database_url
+        db: Any = PostgresDatabase(cfg.database_url)
+        apply_postgres_migrations(db)
+        project_repo: ProjectRepository = PostgresProjectRepository(db)
+        dataset_repo: DatasetRepository = PostgresDatasetRepository(db)
+        model_repo: ModelRepository = PostgresModelRepository(db)
+        analysis_repo: AnalysisRepository = PostgresAnalysisRepository(db)
+        revision_repo: RevisionRepository = PostgresRevisionRepository(db)
+        hazard_repo: HazardVersionRepository = PostgresHazardVersionRepository(db)
+        job_repo: JobRepository = PostgresJobRepository(db)
+        artifact_repo: ArtifactRepository = PostgresArtifactRepository(db)
+        boulder_spatial_repo: BoulderSpatialRepository = PostgresBoulderSpatialRepository(db)
+    else:
+        assert cfg.sqlite_db_path is not None
+        db = SQLiteDatabase(cfg.sqlite_db_path)
+        apply_sqlite_migrations(db)
+        project_repo = SQLiteProjectRepository(db)
+        dataset_repo = SQLiteDatasetRepository(db)
+        model_repo = SQLiteModelRepository(db)
+        analysis_repo = SQLiteAnalysisRepository(db)
+        revision_repo = SQLiteRevisionRepository(db)
+        hazard_repo = SQLiteHazardVersionRepository(db)
+        job_repo = SQLiteJobRepository(db)
+        artifact_repo = SQLiteArtifactRepository(db)
+        boulder_spatial_repo = SQLiteBoulderSpatialRepository(db)
 
     model_svc = ModelRegistryService(settings=cfg, model_repo=model_repo)
     dataset_svc = DatasetService(settings=cfg, dataset_repo=dataset_repo, storage=storage)
@@ -97,6 +154,7 @@ def build_app_container(
         model_service=model_svc,
         artifact_service=artifact_svc,
         storage=storage,
+        boulder_spatial_repo=boulder_spatial_repo,
     )
 
     worker_svc: ScientificWorkerService | None = None
@@ -129,9 +187,11 @@ def build_app_container(
         settings=cfg,
         db=db,
         storage=storage,
+        lifecycle_manager=lifecycle,
         queue_adapter=queue_adapter,
         worker_service=worker_svc,
         rate_limiter=rate_limiter,
+        project_repo=project_repo,
         dataset_repo=dataset_repo,
         model_repo=model_repo,
         analysis_repo=analysis_repo,
@@ -139,6 +199,7 @@ def build_app_container(
         hazard_repo=hazard_repo,
         job_repo=job_repo,
         artifact_repo=artifact_repo,
+        boulder_spatial_repo=boulder_spatial_repo,
         model_service=model_svc,
         dataset_service=dataset_svc,
         artifact_service=artifact_svc,
@@ -158,11 +219,21 @@ def require_read_access(request: Request) -> dict[str, Any]:
     container = get_container(request)
     client_host = request.client.host if request.client else "unknown"
     container.rate_limiter.check(client_host)
-    return resolve_caller_identity(request, container.settings, require_mutation_access=False)
+    return resolve_caller_identity(
+        request,
+        container.settings,
+        require_mutation_access=False,
+        membership_lookup=container.project_repo.get_user_memberships,
+    )
 
 
 def require_mutation_access(request: Request) -> dict[str, Any]:
     container = get_container(request)
     client_host = request.client.host if request.client else "unknown"
     container.rate_limiter.check(client_host)
-    return resolve_caller_identity(request, container.settings, require_mutation_access=True)
+    return resolve_caller_identity(
+        request,
+        container.settings,
+        require_mutation_access=True,
+        membership_lookup=container.project_repo.get_user_memberships,
+    )

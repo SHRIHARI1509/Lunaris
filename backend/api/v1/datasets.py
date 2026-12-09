@@ -9,6 +9,7 @@ from backend.api.dependencies import (
     require_mutation_access,
     require_read_access,
 )
+from backend.auth.permissions import authorize_project_resource, require_minimum_role
 from backend.core.security import validate_safe_identifier
 from backend.schemas.datasets_api import (
     DatasetMetadataResponse,
@@ -30,20 +31,38 @@ def list_datasets(
 @router.get("/{dataset_id}", response_model=DatasetSummaryResponse)
 def get_dataset(
     dataset_id: str,
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(dataset_id, label="dataset_id")
+    raw = container.dataset_repo.get(dataset_id)
+    if raw is not None:
+        authorize_project_resource(
+            actor,
+            resource_project_id=raw.get("project_id"),
+            resource_owner_id=raw.get("owner_user_id"),
+            minimum_role="VIEWER",
+            is_public_demo=(dataset_id == "apollo17"),
+        )
     return container.dataset_service.get_dataset(dataset_id)
 
 
 @router.get("/{dataset_id}/metadata", response_model=DatasetMetadataResponse)
 def get_dataset_metadata(
     dataset_id: str,
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(dataset_id, label="dataset_id")
+    raw = container.dataset_repo.get(dataset_id)
+    if raw is not None:
+        authorize_project_resource(
+            actor,
+            resource_project_id=raw.get("project_id"),
+            resource_owner_id=raw.get("owner_user_id"),
+            minimum_role="VIEWER",
+            is_public_demo=(dataset_id == "apollo17"),
+        )
     return container.dataset_service.get_dataset_metadata(dataset_id)
 
 
@@ -65,9 +84,10 @@ async def upload_dataset(
     file: UploadFile = File(...),
     dataset_name: str | None = Form(default=None),
     assumed_gsd_m_per_px: float | None = Form(default=None),
-    _: dict = Depends(require_mutation_access),
+    actor: dict = Depends(require_mutation_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
+    require_minimum_role(actor, "RESEARCHER", action="upload_dataset")
     limit = container.settings.max_upload_bytes
     chunks: list[bytes] = []
     total = 0

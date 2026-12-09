@@ -9,6 +9,7 @@ from backend.api.dependencies import (
     require_mutation_access,
     require_read_access,
 )
+from backend.auth.permissions import authorize_project_resource, require_minimum_role
 from backend.core.security import validate_safe_identifier
 from backend.schemas.analyses_api import (
     AnalysisAcceptedResponse,
@@ -25,9 +26,10 @@ router = APIRouter(prefix="/v1/analyses", tags=["Analyses"])
 @router.post("", response_model=AnalysisAcceptedResponse, status_code=status.HTTP_202_ACCEPTED)
 def create_analysis(
     body: AnalysisCreateRequest,
-    _: dict = Depends(require_mutation_access),
+    actor: dict = Depends(require_mutation_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
+    require_minimum_role(actor, "RESEARCHER", action="create_analysis")
     accepted, _ = container.analysis_service.submit_analysis(body.model_dump())
     return accepted
 
@@ -45,10 +47,19 @@ def list_analyses(
 @router.get("/{analysis_id}", response_model=AnalysisDetailResponse)
 def get_analysis(
     analysis_id: str,
-    _: dict = Depends(require_read_access),
+    actor: dict = Depends(require_read_access),
     container: AppContainer = Depends(get_container),
 ) -> dict:
     validate_safe_identifier(analysis_id, label="analysis_id")
+    raw = container.analysis_repo.get(analysis_id)
+    if raw is not None:
+        authorize_project_resource(
+            actor,
+            resource_project_id=raw.get("project_id"),
+            resource_owner_id=raw.get("owner_user_id"),
+            minimum_role="VIEWER",
+            is_public_demo=bool(raw.get("is_demonstration", False)),
+        )
     return container.analysis_service.get_analysis_detail(analysis_id)
 
 
