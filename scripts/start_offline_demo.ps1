@@ -1,0 +1,17 @@
+<#
+.SYNOPSIS
+Prepare and launch the LUNARIS V3.1 Offline Apollo 17 Demo Server on 127.0.0.1:8000.
+#>
+[CmdletBinding()]
+param(
+    [int]$Port = 8000,
+    [switch]$Background
+)
+
+$ErrorActionPreference = "Stop"
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$DemoDir = Join-Path $RepoRoot "backend\runtime_data\offline_demo"
+
+& (Join-Path $PSScriptRoot "prepare_offline_demo.ps1")
+& (Join-Path $PSScriptRoot "start_backend.ps1") -HostAddress "127.0.0.1" -Port $Port -RuntimeDataDir $DemoDir -Background:$Background
+

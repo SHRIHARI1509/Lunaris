@@ -130,3 +130,4 @@ class ReadinessCacheService:
             "stale": is_stale,
             "last_probe_duration_ms": snap.probe_duration_ms,
         }
+

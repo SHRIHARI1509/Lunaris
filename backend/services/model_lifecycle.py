@@ -173,3 +173,4 @@ class ModelLifecycleManager:
                     for s in self._slots.values()
                 ],
             }
+

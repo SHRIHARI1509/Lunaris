@@ -52,6 +52,16 @@ def hazard_config_from_api_payload(payload: dict[str, Any] | None) -> HazardThre
     return HazardThresholdConfig(**hdict)
 
 
+def mission_requirements_from_api_payload(payload: dict[str, Any] | None) -> MissionRequirements:
+    """Convert partial or full API `MissionRequirementsInput` payload cleanly with safe defaults."""
+    mdict = dict(payload or {})
+    mdict.setdefault("mission_id", "custom_mission")
+    mdict.setdefault("display_name", "Custom Lunar Mission Requirements (Illustrative)")
+    mdict.setdefault("min_hazardous_diameter_m", 2.0)
+    mdict.setdefault("max_acceptable_slope_deg", 10.0)
+    return MissionRequirements(**mdict)
+
+
 def _record_from_dict(d: dict[str, Any]) -> BoulderCatalogueRecord:
     return BoulderCatalogueRecord(
         boulder_id=d["boulder_id"],
@@ -187,7 +197,7 @@ class ScienceCoordinatorService:
         )
 
         hcfg = hazard_config_from_api_payload(hazard_config)
-        mreq = MissionRequirements(**dict(mission_requirements or {}))
+        mreq = mission_requirements_from_api_payload(mission_requirements)
         ds_meta = self._datasets.get_dataset_metadata(dataset_id)
         product_id = (ds_meta.get("metadata") or {}).get("product_id")
 
@@ -508,7 +518,7 @@ class ScienceCoordinatorService:
                 confidence_threshold=cfg.get("confidence_threshold"),
                 mode=row["execution_mode"],
                 hazard_config=HazardThresholdConfig(**(cfg.get("hazard_configuration") or {})),
-                mission_requirements=MissionRequirements(**(cfg.get("mission_requirements") or {})),
+                mission_requirements=mission_requirements_from_api_payload(cfg.get("mission_requirements")),
                 solar_product_id=(ds_meta.get("metadata") or {}).get("product_id"),
                 population_n_bootstrap=40,
                 analysis_id=analysis_id,

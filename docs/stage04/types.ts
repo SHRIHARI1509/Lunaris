@@ -1,4 +1,4 @@
-// GENERATED FROM LUNARIS V3.1 OpenAPI Schema (Stage 04A-04D) — DO NOT EDIT MANUALLY
+// GENERATED FROM LUNARIS V3.1 OpenAPI Schema (Stage 04A-04F) — DO NOT EDIT MANUALLY
 // NOTE: Stage 02 G1 and Stage 03 G2 gates remain NOT_PASSED; do not present as certified safety scores.
 
 export type LunarCrsId = "IAU_2015:30100" | string;
@@ -92,6 +92,7 @@ export interface Body_upload_dataset_v1_datasets_upload_post {
   file: string;
   dataset_name?: string | null;
   assumed_gsd_m_per_px?: number | null;
+  project_id?: string | null;
 }
 
 export interface BoulderListResponse {
@@ -318,6 +319,7 @@ export interface ReadinessResponse {
   optional_redis_queue: SubsystemReadiness;
   g1_detector_passed?: boolean;
   g2_scientific_release_passed?: boolean;
+  readiness_cache?: Record<string, unknown> | null;
   note?: string;
 }
 
@@ -485,4 +487,25 @@ export interface TerrainMetadataResponse {
   resolves_individual_boulders: boolean;
   boulder_heights_fabricated?: boolean;
   limitations: string[];
+}
+
+export interface ReadinessCacheMeta {
+  cache_hit: boolean;
+  checked_at_utc: string;
+  cache_age_sec: number;
+  ttl_sec: number;
+  stale: boolean;
+  last_probe_duration_ms: number;
+}
+
+export interface OpsMetricsSnapshot {
+  started_utc: string;
+  uptime_sec: number;
+  counters: Record<string, number>;
+  http_status_counts: Record<string, number>;
+  timings_ms: Record<string, { count: number; avg_ms: number; max_ms: number; p95_ms: number }>;
+  worker_heartbeat: { last_heartbeat_utc: string | null; age_sec: number | null; last_job: Record<string, unknown> | null };
+  queue_active_jobs: number;
+  queue_active_analyses: number;
+  model_lifecycle: Record<string, unknown>;
 }

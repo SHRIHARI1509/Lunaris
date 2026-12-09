@@ -3,7 +3,7 @@
   "info": {
     "title": "LUNARIS Core Scientific API",
     "description": "LUNARIS V3.1 Finals Edition \u2014 Stage 04A+04B (LUNARIS CORE) Scientific API.\n\nWraps the verified Stage 03G `LunarisScienceEngine` for lunar boulder mapping, dynamic hazard recalculation, mission compatibility, human verification revisions, and scientific artifact/layer exports. NOTE: Stage 02 G1 and Stage 03 G2 scientific approval gates remain NOT_PASSED; fallback detector is EXP-C.",
-    "version": "3.1.0-stage04cd"
+    "version": "3.1.0-stage04ef"
   },
   "paths": {
     "/": {
@@ -55,6 +55,20 @@
         ],
         "summary": "Readiness Check",
         "operationId": "readiness_check_ready_get",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Force synchronous re-probe of external dependencies",
+              "default": false,
+              "title": "Refresh"
+            },
+            "description": "Force synchronous re-probe of external dependencies"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -62,6 +76,40 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ops/metrics": {
+      "get": {
+        "tags": [
+          "Health & Readiness"
+        ],
+        "summary": "Get Ops Metrics",
+        "description": "Protected operational telemetry endpoint (OWNER only; never exposes secrets or host paths).",
+        "operationId": "get_ops_metrics_v1_ops_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Ops Metrics V1 Ops Metrics Get"
                 }
               }
             }
@@ -3721,6 +3769,17 @@
               }
             ],
             "title": "Assumed Gsd M Per Px"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           }
         },
         "type": "object",
@@ -4932,6 +4991,18 @@
             "type": "boolean",
             "title": "G2 Scientific Release Passed",
             "default": false
+          },
+          "readiness_cache": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Cache"
           },
           "note": {
             "type": "string",
