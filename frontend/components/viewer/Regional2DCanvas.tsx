@@ -1,0 +1,490 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lunarisApi } from "@/lib/api/client";
+import { pixelToProjectedCorner, projectedEquirectangularToLonLat } from "@/lib/lunar/coordinates";
+import type { SelectedCellTarget } from "@/stores/workspaceStore";
+import type { SpatialBoulderFeature, VisualizationLayerDescriptor } from "@/types/lunaris";
+
+export interface Regional2DCanvasProps {
+  analysisId: string | null;
+  layers: VisualizationLayerDescriptor[];
+  enabledLayers: Record<string, boolean>;
+  layerOpacities: Record<string, number>;
+  boulders: SpatialBoulderFeature[];
+  selectedBoulderId: string | null;
+  hoveredBoulderId: string | null;
+  showPolygons: boolean;
+  showCentroids: boolean;
+  activeInspectLayerId: string;
+  cameraCommand: { kind: string; seq: number } | null;
+  onSelectBoulder: (boulderId: string | null) => void;
+  onSelectCell: (cell: SelectedCellTarget) => void;
+  onCursorReadout?: (info: { pxX: number; pxY: number; lonDeg: number | null; latDeg: number | null }) => void;
+}
+
+const ORDERED_RASTER_LAYERS = [
+  "orthomosaic",
+  "dem_elevation",
+  "terrain_slope",
+  "observation_coverage",
+  "boulder_density",
+  "rock_abundance",
+  "physical_diameter",
+  "obstacle_occupancy",
+  "obstacle_clearance",
+  "visibility_proxy",
+  "detectability_status",
+  "mission_compatibility",
+  "unknown_reason_mask",
+  "hazard_classification",
+];
+
+function pointInPolygon(px: number, py: number, ring: Array<[number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function resolveFeaturePixelGeometry(
+  feat: SpatialBoulderFeature,
+  boundsLonLat: [number, number, number, number] | null | undefined,
+  widthPx: number,
+  heightPx: number
+): { polyPx: Array<[number, number]> | null; centroidPx: [number, number] | null } {
+  let polyPx: Array<[number, number]> | null =
+    feat.properties.polygon_px && feat.properties.polygon_px.length >= 3
+      ? feat.properties.polygon_px
+      : null;
+
+  if (!polyPx && boundsLonLat && feat.geometry?.type === "Polygon") {
+    const [west, south, east, north] = boundsLonLat;
+    const dLon = Math.max(1e-9, east - west);
+    const dLat = Math.max(1e-9, north - south);
+    const outer = (feat.geometry.coordinates as number[][][])[0];
+    if (outer && outer.length >= 3) {
+      polyPx = outer.map((pt) => [
+        ((pt[0] - west) / dLon) * widthPx,
+        ((north - pt[1]) / dLat) * heightPx,
+      ]);
+    }
+  }
+
+  let centroidPx: [number, number] | null = feat.properties.pixel_centroid ?? null;
+  if (!centroidPx && boundsLonLat && feat.properties.lunar_lon_lat_deg) {
+    const [west, south, east, north] = boundsLonLat;
+    const [lon, lat] = feat.properties.lunar_lon_lat_deg;
+    centroidPx = [
+      ((lon - west) / Math.max(1e-9, east - west)) * widthPx,
+      ((north - lat) / Math.max(1e-9, north - south)) * heightPx,
+    ];
+  } else if (!centroidPx && polyPx && polyPx.length > 0) {
+    let sx = 0;
+    let sy = 0;
+    for (const pt of polyPx) {
+      sx += pt[0];
+      sy += pt[1];
+    }
+    centroidPx = [sx / polyPx.length, sy / polyPx.length];
+  }
+
+  return { polyPx, centroidPx };
+}
+
+export default function Regional2DCanvas({
+  analysisId,
+  layers,
+  enabledLayers,
+  layerOpacities,
+  boulders,
+  selectedBoulderId,
+  hoveredBoulderId,
+  showPolygons,
+  showCentroids,
+  activeInspectLayerId,
+  cameraCommand,
+  onSelectBoulder,
+  onSelectCell,
+  onCursorReadout,
+}: Regional2DCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const [cacheTick, setCacheTick] = useState(0);
+
+  // Viewport transform: screenX = offsetX + worldPxX * scale
+  const [view, setView] = useState<{ offsetX: number; offsetY: number; scale: number }>({
+    offsetX: 40,
+    offsetY: 20,
+    scale: 0.65,
+  });
+  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number; moved: boolean }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+    moved: false,
+  });
+
+  const orthoLayer = useMemo(() => layers.find((l) => l.layer_id === "orthomosaic"), [layers]);
+  const widthPx = orthoLayer?.width_px ?? 840;
+  const heightPx = orthoLayer?.height_px ?? 840;
+  const nativeGsdM = orthoLayer?.native_resolution_m ?? 0.6;
+  const boundsProjected = orthoLayer?.bounds_projected_m ?? [-4252458, 612000, -4251954, 612504];
+  const isGeoreferenced = orthoLayer?.coordinate_system_mode === "lunar_georeferenced";
+
+  const fitToContainer = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const cw = el.clientWidth || 800;
+    const ch = el.clientHeight || 600;
+    const padding = 36;
+    const fitScale = Math.min((cw - padding * 2) / widthPx, (ch - padding * 2) / heightPx);
+    const safeScale = Math.max(0.15, Math.min(4.0, fitScale));
+    setView({
+      scale: safeScale,
+      offsetX: (cw - widthPx * safeScale) * 0.5,
+      offsetY: (ch - heightPx * safeScale) * 0.5,
+    });
+  }, [widthPx, heightPx]);
+
+  useEffect(() => {
+    fitToContainer();
+  }, [fitToContainer, analysisId]);
+
+  useEffect(() => {
+    if (!cameraCommand) return;
+    if (cameraCommand.kind === "fit_analysis" || cameraCommand.kind === "reset" || cameraCommand.kind === "top_down" || cameraCommand.kind === "fly_apollo17") {
+      fitToContainer();
+    } else if (cameraCommand.kind === "zoom_in") {
+      setView((v) => ({ ...v, scale: Math.min(8.0, v.scale * 1.25) }));
+    } else if (cameraCommand.kind === "zoom_out") {
+      setView((v) => ({ ...v, scale: Math.max(0.1, v.scale * 0.8) }));
+    }
+  }, [cameraCommand, fitToContainer]);
+
+  // Preload enabled raster tiles / previews cleanly from lunaris-local-pyramid-v1
+  useEffect(() => {
+    if (!analysisId) return;
+    const layerById = new Map(layers.map((l) => [l.layer_id, l]));
+    for (const lid of ORDERED_RASTER_LAYERS) {
+      if (!enabledLayers[lid]) continue;
+      const desc = layerById.get(lid);
+      if (!desc) continue;
+      if (desc.availability_status === "MISSING_REQUIRED_DATA" || desc.availability_status === "NOT_AVAILABLE") {
+        continue;
+      }
+
+      // Request native or downsampled regional pyramid tile when zoom_range allows, plus preview backdrop
+      const maxZ = desc.zoom_range ? desc.zoom_range[1] : 0;
+      const useTilePyramid = desc.width_px <= 1024 && desc.height_px <= 1024 && maxZ >= 0;
+      if (useTilePyramid && lid === "orthomosaic" && view.scale >= 0.8) {
+        const z = Math.min(maxZ, view.scale >= 1.5 ? 2 : 1);
+        const factor = Math.pow(2, maxZ - z);
+        const levelW = Math.ceil(desc.width_px / factor);
+        const levelH = Math.ceil(desc.height_px / factor);
+        const nx = Math.ceil(levelW / 256);
+        const ny = Math.ceil(levelH / 256);
+        for (let ty = 0; ty < ny; ty++) {
+          for (let tx = 0; tx < nx; tx++) {
+            const tileKey = `tile:${analysisId}:${lid}:${desc.artifact_version}:${z}:${tx}:${ty}`;
+            if (!imageCacheRef.current.has(tileKey)) {
+              const img = new Image();
+              img.crossOrigin = "anonymous";
+              img.onload = () => setCacheTick((t) => t + 1);
+              img.src = lunarisApi.buildLayerTileUrl(analysisId, lid, z, tx, ty, {
+                version: desc.artifact_version,
+              });
+              imageCacheRef.current.set(tileKey, img);
+            }
+          }
+        }
+      }
+
+      const prevKey = `prev:${analysisId}:${lid}:${desc.artifact_version}`;
+      if (!imageCacheRef.current.has(prevKey)) {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => setCacheTick((t) => t + 1);
+        img.src = lunarisApi.buildLayerPreviewUrl(analysisId, lid, {
+          version: desc.artifact_version,
+          opacity: 1.0,
+          maxDim: 1024,
+        });
+        imageCacheRef.current.set(prevKey, img);
+      }
+    }
+  }, [analysisId, layers, enabledLayers, view.scale]);
+
+  // Render scene cleanly onto 2D canvas
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    const cw = container.clientWidth || 800;
+    const ch = container.clientHeight || 600;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    canvas.style.width = `${cw}px`;
+    canvas.style.height = `${ch}px`;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#080b12";
+    ctx.fillRect(0, 0, cw, ch);
+
+    ctx.save();
+    ctx.translate(view.offsetX, view.offsetY);
+    ctx.scale(view.scale, view.scale);
+
+    // Draw checkerboard NoData region frame
+    ctx.strokeStyle = "#263344";
+    ctx.lineWidth = 1 / view.scale;
+    ctx.strokeRect(0, 0, widthPx, heightPx);
+
+    const layerById = new Map(layers.map((l) => [l.layer_id, l]));
+    for (const lid of ORDERED_RASTER_LAYERS) {
+      if (!enabledLayers[lid]) continue;
+      const desc = layerById.get(lid);
+      if (!desc) continue;
+      if (desc.availability_status === "MISSING_REQUIRED_DATA" || desc.availability_status === "NOT_AVAILABLE") {
+        continue;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = layerOpacities[lid] ?? (lid === "orthomosaic" ? 1.0 : 0.65);
+      // Do NOT blend categorical hazard colors smoothly
+      ctx.imageSmoothingEnabled = desc.raster_kind !== "categorical" && desc.raster_kind !== "bitmask";
+
+      const prevKey = `prev:${analysisId}:${lid}:${desc.artifact_version}`;
+      const prevImg = imageCacheRef.current.get(prevKey);
+      if (prevImg && prevImg.complete && prevImg.naturalWidth > 0) {
+        ctx.drawImage(prevImg, 0, 0, widthPx, heightPx);
+      }
+
+      const maxZ = desc.zoom_range ? desc.zoom_range[1] : 0;
+      if (lid === "orthomosaic" && view.scale >= 0.8 && desc.width_px <= 1024) {
+        const z = Math.min(maxZ, view.scale >= 1.5 ? 2 : 1);
+        const factor = Math.pow(2, maxZ - z);
+        const levelW = Math.ceil(desc.width_px / factor);
+        const levelH = Math.ceil(desc.height_px / factor);
+        const nx = Math.ceil(levelW / 256);
+        const ny = Math.ceil(levelH / 256);
+        for (let ty = 0; ty < ny; ty++) {
+          for (let tx = 0; tx < nx; tx++) {
+            const tileKey = `tile:${analysisId}:${lid}:${desc.artifact_version}:${z}:${tx}:${ty}`;
+            const tileImg = imageCacheRef.current.get(tileKey);
+            if (tileImg && tileImg.complete && tileImg.naturalWidth > 0) {
+              ctx.drawImage(
+                tileImg,
+                tx * 256 * factor,
+                ty * 256 * factor,
+                256 * factor,
+                256 * factor
+              );
+            }
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    // Boulder vectors in exact image pixel space
+    if (showPolygons || showCentroids) {
+      const boundsLL = orthoLayer?.bounds_lonlat_deg;
+      for (const feat of boulders) {
+        const bid = feat.properties.boulder_id;
+        const isSel = bid === selectedBoulderId;
+        const isHov = bid === hoveredBoulderId;
+        const stroke = isSel ? "#42D9F5" : isHov ? "#FFFFFF" : "#F2D27F";
+        const { polyPx, centroidPx } = resolveFeaturePixelGeometry(feat, boundsLL, widthPx, heightPx);
+
+        if (showPolygons && polyPx && polyPx.length >= 3) {
+          ctx.beginPath();
+          ctx.moveTo(polyPx[0][0], polyPx[0][1]);
+          for (let i = 1; i < polyPx.length; i++) {
+            ctx.lineTo(polyPx[i][0], polyPx[i][1]);
+          }
+          ctx.closePath();
+          ctx.fillStyle = isSel ? "rgba(66, 217, 245, 0.25)" : "rgba(146, 117, 255, 0.14)";
+          ctx.fill();
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = (isSel ? 2.5 : 1.1) / view.scale;
+          ctx.stroke();
+        }
+
+        if (showCentroids && centroidPx) {
+          const [cx, cy] = centroidPx;
+          ctx.beginPath();
+          ctx.arc(cx, cy, (isSel ? 4.5 : 2.5) / view.scale, 0, Math.PI * 2);
+          ctx.fillStyle = stroke;
+          ctx.fill();
+        }
+      }
+    }
+
+    ctx.restore();
+  }, [
+    analysisId,
+    layers,
+    enabledLayers,
+    layerOpacities,
+    boulders,
+    selectedBoulderId,
+    hoveredBoulderId,
+    showPolygons,
+    showCentroids,
+    view,
+    widthPx,
+    heightPx,
+    cacheTick,
+    orthoLayer?.bounds_lonlat_deg,
+  ]);
+
+  // Handle Resize cleanly
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setCacheTick((t) => t + 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const toImagePx = (clientX: number, clientY: number): [number, number] | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const pxX = (sx - view.offsetX) / view.scale;
+    const pxY = (sy - view.offsetY) / view.scale;
+    if (pxX < 0 || pxY < 0 || pxX > widthPx || pxY > heightPx) return null;
+    return [pxX, pxY];
+  };
+
+  const computeCoords = (pxX: number, pxY: number): { lonDeg: number | null; latDeg: number | null } => {
+    if (!isGeoreferenced) return { lonDeg: null, latDeg: null };
+    const [xm, ym] = pixelToProjectedCorner(pxX, pxY, widthPx, heightPx, boundsProjected);
+    const [lonDeg, latDeg] = projectedEquirectangularToLonLat(xm, ym);
+    return { lonDeg, latDeg };
+  };
+
+  // True lunar metric scale bar length (never uses Earth Mercator!)
+  const pxPerMetreScreen = view.scale / nativeGsdM;
+  const targetBarPx = 110;
+  const approxMetres = targetBarPx / Math.max(1e-6, pxPerMetreScreen);
+  const niceMetres = [1, 2, 5, 10, 20, 50, 100, 200].find((m) => m >= approxMetres) ?? 100;
+  const barScreenPx = Math.round(niceMetres * pxPerMetreScreen);
+
+  return (
+    <div ref={containerRef} className="relative h-full w-full select-none overflow-hidden bg-[#080b12]">
+      <canvas
+        ref={canvasRef}
+        data-testid="regional-2d-canvas"
+        className="h-full w-full cursor-crosshair"
+        onMouseDown={(e) => {
+          dragRef.current = {
+            active: true,
+            startX: e.clientX,
+            startY: e.clientY,
+            origX: view.offsetX,
+            origY: view.offsetY,
+            moved: false,
+          };
+        }}
+        onMouseMove={(e) => {
+          if (dragRef.current.active) {
+            const dx = e.clientX - dragRef.current.startX;
+            const dy = e.clientY - dragRef.current.startY;
+            if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
+            setView((v) => ({ ...v, offsetX: dragRef.current.origX + dx, offsetY: dragRef.current.origY + dy }));
+            return;
+          }
+          const pt = toImagePx(e.clientX, e.clientY);
+          if (pt && onCursorReadout) {
+            const { lonDeg, latDeg } = computeCoords(pt[0], pt[1]);
+            onCursorReadout({ pxX: pt[0], pxY: pt[1], lonDeg, latDeg });
+          }
+        }}
+        onMouseUp={(e) => {
+          const wasMoved = dragRef.current.moved;
+          dragRef.current.active = false;
+          if (wasMoved) return;
+          const pt = toImagePx(e.clientX, e.clientY);
+          if (!pt) return;
+          const [pxX, pxY] = pt;
+
+          // Hit-test boulder polygons first cleanly
+          for (const feat of boulders) {
+            const { polyPx } = resolveFeaturePixelGeometry(
+              feat,
+              orthoLayer?.bounds_lonlat_deg,
+              widthPx,
+              heightPx
+            );
+            if (polyPx && polyPx.length >= 3 && pointInPolygon(pxX, pxY, polyPx)) {
+              onSelectBoulder(feat.properties.boulder_id);
+              return;
+            }
+          }
+          const { lonDeg, latDeg } = computeCoords(pxX, pxY);
+          onSelectCell({
+            row: Math.max(0, Math.round(pxY)),
+            col: Math.max(0, Math.round(pxX)),
+            lonDeg,
+            latDeg,
+            pxX,
+            pxY,
+            layerId: activeInspectLayerId,
+          });
+        }}
+        onWheel={(e) => {
+          e.preventDefault();
+          const canvas = canvasRef.current;
+          if (!canvas) return;
+          const rect = canvas.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+          const factor = e.deltaY < 0 ? 1.15 : 0.87;
+          setView((v) => {
+            const nextScale = Math.max(0.15, Math.min(8.0, v.scale * factor));
+            const ratio = nextScale / v.scale;
+            return {
+              scale: nextScale,
+              offsetX: mx - (mx - v.offsetX) * ratio,
+              offsetY: my - (my - v.offsetY) * ratio,
+            };
+          });
+        }}
+      />
+
+      {/* Scale Bar & Native Tile Scheme Badge */}
+      <div className="pointer-events-none absolute left-3 top-14 rounded border border-[var(--border-subtle)] bg-[#080b12]/88 px-2.5 py-1.5 font-mono-tech text-[10px] text-[#edf2f7]">
+        2D REGIONAL INSPECTION • {orthoLayer?.tile_scheme_id ?? "lunaris-local-pyramid-v1"} •{" "}
+        {widthPx}x{heightPx} px ({nativeGsdM.toFixed(2)} m/px)
+      </div>
+
+      <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded border border-[var(--border-subtle)] bg-[#080b12]/88 px-2.5 py-1.5 font-mono-tech text-[10px] text-[#edf2f7]">
+        <div className="flex items-center justify-between gap-2">
+          <span>{niceMetres} m</span>
+          <span className="text-[#93a4b8]">{isGeoreferenced ? "IAU_2015:30100" : "IMAGE-LOCAL"}</span>
+        </div>
+        <div
+          className="h-1.5 border-x border-b border-[#42d9f5]"
+          style={{ width: `${Math.max(24, Math.min(200, barScreenPx))}px` }}
+        />
+      </div>
+    </div>
+  );
+}
