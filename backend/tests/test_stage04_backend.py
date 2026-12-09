@@ -374,7 +374,7 @@ def test_05_apollo17_full_scientific_workflow_revisions_hazards_and_exports(isol
 
     # 7. Layers, artifacts & asynchronous ZIP export download
     layers = isolated_app.get(f"/v1/analyses/{analysis_id}/layers").json()
-    assert isinstance(layers, list)
+    assert isinstance(layers["layers"], list) and len(layers["layers"]) == 19
     export_resp = isolated_app.post(
         f"/v1/analyses/{analysis_id}/exports",
         json={"create_zip": True, "include_visualizations": False},

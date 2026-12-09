@@ -213,6 +213,99 @@ def _execute_geo_action_inprocess(action: str, payload: dict[str, Any]) -> dict[
             "file_size_bytes": len(raw_bytes),
         }
 
+    if action == "convert_to_cog":
+        from affine import Affine
+
+        src_path = payload.get("src_path")
+        npz_path = payload.get("array_npz_path")
+        out_path = Path(payload["out_path"])
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        layer_kind = str(payload.get("layer_kind", "continuous"))  # continuous | categorical | bitmask
+        overview_resampling = "nearest" if layer_kind in ("categorical", "bitmask") else "average"
+        blocksize = int(payload.get("blocksize", 256))
+
+        if src_path:
+            with rasterio.open(src_path) as src:
+                arr = src.read()
+                crs = src.crs
+                transform = src.transform
+                nodata = payload.get("nodata", src.nodata)
+                dtype_str = str(src.dtypes[0])
+                tags = dict(src.tags())
+        elif npz_path:
+            with np.load(npz_path) as npz:
+                arr = npz["array"].copy()
+            if arr.ndim == 2:
+                arr = arr[np.newaxis, :, :]
+            crs = rasterio.crs.CRS.from_user_input(payload["crs_wkt"]) if payload.get("crs_wkt") else None
+            transform = Affine(*payload["transform"][:6])
+            nodata = payload.get("nodata")
+            dtype_str = str(arr.dtype)
+            tags = {str(k): str(v) for k, v in (payload.get("tags") or {}).items()}
+        else:
+            raise ValueError("convert_to_cog requires src_path or array_npz_path.")
+
+        if np.dtype(dtype_str) == np.bool_:
+            arr = arr.astype(np.uint8)
+            dtype_str = "uint8"
+
+        count, height, width = arr.shape
+        cog_kwargs: dict[str, Any] = {
+            "driver": "COG",
+            "height": height,
+            "width": width,
+            "count": count,
+            "dtype": dtype_str,
+            "transform": transform,
+            "compress": "DEFLATE",
+            "blocksize": blocksize,
+            "overview_resampling": overview_resampling,
+        }
+        if crs is not None:
+            cog_kwargs["crs"] = crs
+        if nodata is not None:
+            cog_kwargs["nodata"] = nodata
+
+        with rasterio.open(out_path, "w", **cog_kwargs) as dst:
+            dst.write(arr)
+            dst.update_tags(
+                AREA_OR_POINT="Area",
+                LUNARIS_DERIVED_COG="true",
+                LUNARIS_OVERVIEW_RESAMPLING=overview_resampling,
+                **tags,
+            )
+
+        with rasterio.open(out_path) as chk:
+            cog_arr = chk.read()
+            max_abs_diff = 0.0
+            exact_equal = bool(np.array_equal(arr, cog_arr))
+            if not exact_equal and np.issubdtype(arr.dtype, np.floating):
+                both_fin = np.isfinite(arr) & np.isfinite(cog_arr)
+                if np.any(both_fin):
+                    max_abs_diff = float(np.max(np.abs(arr[both_fin].astype(np.float64) - cog_arr[both_fin].astype(np.float64))))
+                exact_equal = max_abs_diff < 1e-6 and bool(np.array_equal(np.isnan(arr), np.isnan(cog_arr)))
+            raw_bytes = out_path.read_bytes()
+            return {
+                "out_path": str(out_path),
+                "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                "file_size_bytes": len(raw_bytes),
+                "width": int(chk.width),
+                "height": int(chk.height),
+                "count": int(chk.count),
+                "dtype": str(chk.dtypes[0]),
+                "nodata": None if chk.nodata is None else float(chk.nodata),
+                "is_tiled": bool(chk.is_tiled),
+                "block_shapes": [list(b) for b in chk.block_shapes],
+                "overviews": [int(x) for x in chk.overviews(1)],
+                "compression": str(chk.compression.value if chk.compression else None),
+                "image_structure": dict(chk.tags(ns="IMAGE_STRUCTURE")),
+                "overview_resampling": overview_resampling,
+                "layer_kind": layer_kind,
+                "exact_numeric_match": exact_equal,
+                "max_abs_diff": max_abs_diff,
+                "crs_preserved": bool((chk.crs is None and crs is None) or (chk.crs == crs)),
+            }
+
     raise ValueError(f"Unknown geo_bridge action: {action}")
 
 

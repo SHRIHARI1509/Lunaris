@@ -98,18 +98,6 @@ def _serve_artifact_response(
     )
 
 
-@router.get("/analyses/{analysis_id}/layers", response_model=list[ArtifactMetadataResponse])
-def list_analysis_layers(
-    analysis_id: str,
-    _: dict = Depends(require_read_access),
-    container: AppContainer = Depends(get_container),
-) -> list[dict]:
-    validate_safe_identifier(analysis_id, label="analysis_id")
-    container.analysis_service.get_analysis_status(analysis_id)
-    all_arts = container.artifact_service.list_artifacts(analysis_id)
-    return [a for a in all_arts if "raster" in a["kind"]]
-
-
 @router.get("/analyses/{analysis_id}/artifacts", response_model=list[ArtifactMetadataResponse])
 def list_analysis_artifacts(
     analysis_id: str,

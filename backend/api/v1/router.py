@@ -14,6 +14,7 @@ from backend.api.v1 import (
     missions,
     models,
     reviews,
+    visualization,
 )
 
 api_router = APIRouter()
@@ -26,6 +27,7 @@ api_router.include_router(hazards.router)
 api_router.include_router(missions.router)
 api_router.include_router(reviews.router)
 api_router.include_router(artifacts.router)
+api_router.include_router(visualization.router)
 api_router.include_router(jobs.router)
 
 

@@ -53,6 +53,7 @@ from backend.services import (
     JobService,
     ModelRegistryService,
     ScienceCoordinatorService,
+    VisualizationService,
 )
 from backend.storage import ArtifactLifecycleManager, CloudflareR2Storage
 from backend.workers import ScientificWorkerService, register_worker_context
@@ -84,6 +85,7 @@ class AppContainer:
     science_service: ScienceCoordinatorService
     job_service: JobService
     analysis_service: AnalysisService
+    visualization_service: VisualizationService
 
     def shutdown(self) -> None:
         if self.worker_service is not None:
@@ -182,6 +184,13 @@ def build_app_container(
         job_service=job_svc,
         artifact_service=artifact_svc,
     )
+    vis_svc = VisualizationService(
+        settings=cfg,
+        science_service=science_svc,
+        analysis_service=analysis_svc,
+        artifact_service=artifact_svc,
+        storage=storage,
+    )
 
     container = AppContainer(
         settings=cfg,
@@ -206,6 +215,7 @@ def build_app_container(
         science_service=science_svc,
         job_service=job_svc,
         analysis_service=analysis_svc,
+        visualization_service=vis_svc,
     )
     register_worker_context(container)
     return container

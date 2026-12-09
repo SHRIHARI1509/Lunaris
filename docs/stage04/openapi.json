@@ -3,7 +3,7 @@
   "info": {
     "title": "LUNARIS Core Scientific API",
     "description": "LUNARIS V3.1 Finals Edition \u2014 Stage 04A+04B (LUNARIS CORE) Scientific API.\n\nWraps the verified Stage 03G `LunarisScienceEngine` for lunar boulder mapping, dynamic hazard recalculation, mission compatibility, human verification revisions, and scientific artifact/layer exports. NOTE: Stage 02 G1 and Stage 03 G2 scientific approval gates remain NOT_PASSED; fallback detector is EXP-C.",
-    "version": "3.1.0-stage04ab"
+    "version": "3.1.0-stage04cd"
   },
   "paths": {
     "/": {
@@ -904,6 +904,235 @@
               "type": "string",
               "title": "Analysis Id"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2000,
+              "minimum": 1,
+              "default": 500,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "min_confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 1.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Confidence"
+            }
+          },
+          {
+            "name": "min_diameter_m",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Diameter M"
+            }
+          },
+          {
+            "name": "max_diameter_m",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Diameter M"
+            }
+          },
+          {
+            "name": "diameter_metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "equivalent_diameter_m",
+              "title": "Diameter Metric"
+            }
+          },
+          {
+            "name": "review_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Review Status"
+            }
+          },
+          {
+            "name": "quality_flag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Quality Flag"
+            }
+          },
+          {
+            "name": "bbox_px",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Pixel bbox x1,y1,x2,y2",
+              "title": "Bbox Px"
+            },
+            "description": "Pixel bbox x1,y1,x2,y2"
+          },
+          {
+            "name": "bbox_projected",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Projected metric bbox xmin,ymin,xmax,ymax",
+              "title": "Bbox Projected"
+            },
+            "description": "Projected metric bbox xmin,ymin,xmax,ymax"
+          },
+          {
+            "name": "bbox_lonlat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Lunar lon/lat bbox lon_min,lat_min,lon_max,lat_max",
+              "title": "Bbox Lonlat"
+            },
+            "description": "Lunar lon/lat bbox lon_min,lat_min,lon_max,lat_max"
+          },
+          {
+            "name": "near_point_m",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Projected metric point x_m,y_m",
+              "title": "Near Point M"
+            },
+            "description": "Projected metric point x_m,y_m"
+          },
+          {
+            "name": "near_radius_m",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Near Radius M"
+            }
+          },
+          {
+            "name": "geometry_mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(full|centroid|simplified)$",
+              "default": "full",
+              "title": "Geometry Mode"
+            }
+          },
+          {
+            "name": "simplify_tolerance_px",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 20.0,
+              "exclusiveMinimum": 0.0,
+              "default": 1.5,
+              "title": "Simplify Tolerance Px"
+            }
           }
         ],
         "responses": {
@@ -1706,52 +1935,6 @@
         }
       }
     },
-    "/v1/analyses/{analysis_id}/layers": {
-      "get": {
-        "tags": [
-          "Artifacts & Exports"
-        ],
-        "summary": "List Analysis Layers",
-        "operationId": "list_analysis_layers_v1_analyses__analysis_id__layers_get",
-        "parameters": [
-          {
-            "name": "analysis_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Analysis Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ArtifactMetadataResponse"
-                  },
-                  "title": "Response List Analysis Layers V1 Analyses  Analysis Id  Layers Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/analyses/{analysis_id}/artifacts": {
       "get": {
         "tags": [
@@ -1814,13 +1997,13 @@
         }
       }
     },
-    "/v1/artifacts/{artifact_id}": {
+    "/v1/artifacts/{artifact_id}/metadata": {
       "get": {
         "tags": [
           "Artifacts & Exports"
         ],
-        "summary": "Download Artifact",
-        "operationId": "download_artifact_v1_artifacts__artifact_id__get",
+        "summary": "Get Artifact Metadata",
+        "operationId": "get_artifact_metadata_v1_artifacts__artifact_id__metadata_get",
         "parameters": [
           {
             "name": "artifact_id",
@@ -1830,6 +2013,100 @@
               "type": "string",
               "title": "Artifact Id"
             }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactMetadataResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/artifacts/{artifact_id}": {
+      "get": {
+        "tags": [
+          "Artifacts & Exports"
+        ],
+        "summary": "Download Artifact Default",
+        "operationId": "download_artifact_default_v1_artifacts__artifact_id__get",
+        "parameters": [
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/artifacts/{artifact_id}/download": {
+      "get": {
+        "tags": [
+          "Artifacts & Exports"
+        ],
+        "summary": "Download Artifact Stream Or Presigned",
+        "operationId": "download_artifact_stream_or_presigned_v1_artifacts__artifact_id__download_get",
+        "parameters": [
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          },
+          {
+            "name": "presigned",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Return short-lived presigned redirect when R2 backend active",
+              "default": false,
+              "title": "Presigned"
+            },
+            "description": "Return short-lived presigned redirect when R2 backend active"
           }
         ],
         "responses": {
@@ -1941,6 +2218,848 @@
               "application/json": {
                 "schema": {
                   "title": "Response Get Analysis Exports V1 Analyses  Analysis Id  Exports Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/layers": {
+      "get": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "List Visualization Layers",
+        "operationId": "list_visualization_layers_v1_analyses__analysis_id__layers_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Visualization Layers V1 Analyses  Analysis Id  Layers Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/layers/{layer_id}": {
+      "get": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "Get Visualization Layer",
+        "operationId": "get_visualization_layer_v1_analyses__analysis_id__layers__layer_id__get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "layer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Layer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Visualization Layer V1 Analyses  Analysis Id  Layers  Layer Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/layers/{layer_id}/metadata": {
+      "get": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "Get Visualization Layer Metadata",
+        "operationId": "get_visualization_layer_metadata_v1_analyses__analysis_id__layers__layer_id__metadata_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "layer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Layer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Visualization Layer Metadata V1 Analyses  Analysis Id  Layers  Layer Id  Metadata Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/layers/{layer_id}/legend": {
+      "get": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "Get Visualization Layer Legend",
+        "operationId": "get_visualization_layer_legend_v1_analyses__analysis_id__layers__layer_id__legend_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "layer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Layer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Visualization Layer Legend V1 Analyses  Analysis Id  Layers  Layer Id  Legend Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/layers/{layer_id}/preview": {
+      "get": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "Get Visualization Layer Preview",
+        "operationId": "get_visualization_layer_preview_v1_analyses__analysis_id__layers__layer_id__preview_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "layer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Layer Id"
+            }
+          },
+          {
+            "name": "palette",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Palette"
+            }
+          },
+          {
+            "name": "vmin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vmin"
+            }
+          },
+          {
+            "name": "vmax",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vmax"
+            }
+          },
+          {
+            "name": "opacity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "default": 0.9,
+              "title": "Opacity"
+            }
+          },
+          {
+            "name": "highlight_min",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Highlight Min"
+            }
+          },
+          {
+            "name": "highlight_max",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Highlight Max"
+            }
+          },
+          {
+            "name": "max_dim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2048,
+              "minimum": 64,
+              "default": 512,
+              "title": "Max Dim"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/layers/{layer_id}/tiles/{z}/{x}/{y}": {
+      "get": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "Get Visualization Layer Tile",
+        "operationId": "get_visualization_layer_tile_v1_analyses__analysis_id__layers__layer_id__tiles__z___x___y__get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "layer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Layer Id"
+            }
+          },
+          {
+            "name": "z",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Z"
+            }
+          },
+          {
+            "name": "x",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "X"
+            }
+          },
+          {
+            "name": "y",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Y"
+            }
+          },
+          {
+            "name": "tile_size_px",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1024,
+              "minimum": 64,
+              "default": 256,
+              "title": "Tile Size Px"
+            }
+          },
+          {
+            "name": "palette",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Palette"
+            }
+          },
+          {
+            "name": "vmin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vmin"
+            }
+          },
+          {
+            "name": "vmax",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vmax"
+            }
+          },
+          {
+            "name": "opacity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "default": 0.9,
+              "title": "Opacity"
+            }
+          },
+          {
+            "name": "highlight_min",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Highlight Min"
+            }
+          },
+          {
+            "name": "highlight_max",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Highlight Max"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/layers/{layer_id}/inspect": {
+      "get": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "Inspect Visualization Layer Point",
+        "operationId": "inspect_visualization_layer_point_v1_analyses__analysis_id__layers__layer_id__inspect_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "layer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Layer Id"
+            }
+          },
+          {
+            "name": "row",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Row"
+            }
+          },
+          {
+            "name": "col",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Col"
+            }
+          },
+          {
+            "name": "lon_deg",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lon Deg"
+            }
+          },
+          {
+            "name": "lat_deg",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lat Deg"
+            }
+          },
+          {
+            "name": "px_x",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Px X"
+            }
+          },
+          {
+            "name": "px_y",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Px Y"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Inspect Visualization Layer Point V1 Analyses  Analysis Id  Layers  Layer Id  Inspect Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/layers/{layer_id}/cog": {
+      "post": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "Generate Layer Cog",
+        "operationId": "generate_layer_cog_v1_analyses__analysis_id__layers__layer_id__cog_post",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "layer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Layer Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Generate Layer Cog V1 Analyses  Analysis Id  Layers  Layer Id  Cog Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/terrain/metadata": {
+      "get": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "Get Terrain Metadata",
+        "operationId": "get_terrain_metadata_v1_analyses__analysis_id__terrain_metadata_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Terrain Metadata V1 Analyses  Analysis Id  Terrain Metadata Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/terrain/grid": {
+      "get": {
+        "tags": [
+          "Visualization & Stream"
+        ],
+        "summary": "Get Terrain Grid",
+        "operationId": "get_terrain_grid_v1_analyses__analysis_id__terrain_grid_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "stride",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 16,
+              "minimum": 1,
+              "default": 1,
+              "title": "Stride"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Terrain Grid V1 Analyses  Analysis Id  Terrain Grid Get"
                 }
               }
             }
