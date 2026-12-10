@@ -45,6 +45,8 @@ services:
       LUNARIS_API_TOKEN: ${LUNARIS_API_TOKEN:-}
       LUNARIS_SUPABASE_JWT_SECRET: ${LUNARIS_SUPABASE_JWT_SECRET:-}
       LUNARIS_STORAGE_BACKEND: ${LUNARIS_STORAGE_BACKEND:-local}
+    volumes:
+      - lunaris_shared_artifacts:/app/backend/runtime_data
     ports:
       - "8000:8000"
     depends_on:
@@ -64,7 +66,12 @@ services:
       LUNARIS_DATABASE_URL: postgresql://lunaris:${LUNARIS_POSTGRES_PASSWORD:-change_me_before_deploy}@postgres:5432/lunaris
       LUNARIS_QUEUE_BACKEND: redis
       LUNARIS_REDIS_URL: redis://redis:6379/0
+      LUNARIS_AUTH_MODE: ${LUNARIS_AUTH_MODE:-token}
+      LUNARIS_API_TOKEN: ${LUNARIS_API_TOKEN:-}
+      LUNARIS_SUPABASE_JWT_SECRET: ${LUNARIS_SUPABASE_JWT_SECRET:-}
       LUNARIS_STORAGE_BACKEND: ${LUNARIS_STORAGE_BACKEND:-local}
+    volumes:
+      - lunaris_shared_artifacts:/app/backend/runtime_data
     depends_on:
       postgres:
         condition: service_healthy
@@ -73,4 +80,5 @@ services:
 
 volumes:
   lunaris_pg_data:
+  lunaris_shared_artifacts:
 

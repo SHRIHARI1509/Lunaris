@@ -153,19 +153,62 @@ export function EvidenceDashboardPanel({
                 <FlaskConical className="h-3.5 w-3.5 text-[var(--accent-secondary)]" />
                 <span>Active Model Validation Notes</span>
               </div>
+              <MetricRow label="Active Checkpoint" value={`${modelDetail.model_id} (${shortHash(modelDetail.checkpoint_sha256, 10)})`} />
+              <MetricRow label="Evaluation Protocol" value={modelDetail.validation_methodology || "Stage 02B frozen val split"} />
+              <MetricRow
+                label="Native GSD & Provenance"
+                value={
+                  dataset?.gsd_m_per_px
+                    ? `${dataset.gsd_m_per_px} m/px (${dataset.coordinate_system_mode})`
+                    : String(srcEv.crs_id ?? "IAU_2015:30100")
+                }
+              />
+              <MetricRow
+                label="Independent Eval Status"
+                value="NOT_BLIND (54-img test used once; 25 eval conflicts open)"
+              />
               <MetricRow
                 label="Calibration Status"
-                value={String(aiEv.calibration_status ?? "PROFILE_UNSPECIFIED")}
+                value={
+                  modelDetail.calibration_available_profiles.length > 0
+                    ? `${modelDetail.calibration_available_profiles.join(", ")} (Isotonic OOF)`
+                    : String(aiEv.calibration_status ?? "INSUFFICIENT_EVIDENCE")
+                }
               />
               <MetricRow
                 label="Detectability Floor"
-                value={aiEv.detectability_supported ? "Supported" : "Limited (>= 5 px provisional)"}
+                value={aiEv.detectability_supported ? "Supported" : "Limited (>= 5 px provisional; 1-3 px empty)"}
               />
-              {typeof valMetrics.box_map50 === "number" && (
-                <MetricRow label="Historical Val Box mAP50" value={valMetrics.box_map50.toFixed(4)} />
+              {typeof (valMetrics.box_mAP50 ?? valMetrics.box_map50) === "number" && (
+                <MetricRow
+                  label="Val Box P / R / mAP50"
+                  value={`${typeof valMetrics.val_box_precision === "number" ? valMetrics.val_box_precision.toFixed(3) : "-"} / ${typeof valMetrics.val_box_recall === "number" ? valMetrics.val_box_recall.toFixed(3) : "-"} / ${Number(valMetrics.box_mAP50 ?? valMetrics.box_map50).toFixed(4)}`}
+                />
               )}
-              {typeof valMetrics.mask_map50 === "number" && (
-                <MetricRow label="Historical Val Mask mAP50" value={valMetrics.mask_map50.toFixed(4)} />
+              {typeof (valMetrics.mask_mAP50 ?? valMetrics.mask_map50) === "number" && (
+                <MetricRow
+                  label="Val Raster Mask mAP50 (ratio=4)"
+                  value={Number(valMetrics.mask_mAP50 ?? valMetrics.mask_map50).toFixed(4)}
+                />
+              )}
+              {typeof ((valMetrics.vector_benchmark_by_method as Record<string, Record<string, unknown>> | undefined)?.adaptive_multiscale?.mask_ap50_vector) === "number" && (
+                <MetricRow
+                  label="Vector Mask AP50 (Quick / Prec.)"
+                  value={`${Number((valMetrics.vector_benchmark_by_method as Record<string, Record<string, unknown>>)?.standard_yolo?.mask_ap50_vector ?? 0).toFixed(4)} / ${Number((valMetrics.vector_benchmark_by_method as Record<string, Record<string, unknown>>).adaptive_multiscale.mask_ap50_vector).toFixed(4)}`}
+                />
+              )}
+              {typeof ((valMetrics.vector_benchmark_by_method as Record<string, Record<string, unknown>> | undefined)?.adaptive_multiscale?.mask_ece_isotonic) === "number" && (
+                <MetricRow
+                  label="Mask ECE (Raw -> Isotonic, Prec.)"
+                  value={`${Number((valMetrics.vector_benchmark_by_method as Record<string, Record<string, unknown>>).adaptive_multiscale.mask_ece_raw ?? 0).toFixed(4)} -> ${Number((valMetrics.vector_benchmark_by_method as Record<string, Record<string, unknown>>).adaptive_multiscale.mask_ece_isotonic).toFixed(4)}`}
+                />
+              )}
+              {modelDetail.limitations && modelDetail.limitations.length > 0 && (
+                <div className="mt-1.5 space-y-0.5 border-t border-[var(--border-subtle)]/40 pt-1 text-[10px] text-[var(--text-secondary)]">
+                  {modelDetail.limitations.slice(0, 3).map((lim, idx) => (
+                    <div key={idx}>• {lim}</div>
+                  ))}
+                </div>
               )}
             </div>
           )}

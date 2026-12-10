@@ -436,7 +436,7 @@ export interface SpatialBoulderFeature {
   geometry: {
     type: "Polygon" | "Point";
     coordinates: unknown;
-  };
+  } | null;
   properties: {
     boulder_id: string;
     geometry_precision?: string;
@@ -445,6 +445,9 @@ export interface SpatialBoulderFeature {
     equivalent_diameter_m?: number | null;
     feret_max_m?: number | null;
     area_m2?: number | null;
+    authoritative_equivalent_diameter_m?: number | null;
+    authoritative_feret_max_m?: number | null;
+    authoritative_area_m2?: number | null;
     height_m?: number | null;
     pixel_centroid?: [number, number];
     projected_centroid_m?: [number, number] | null;
@@ -456,7 +459,9 @@ export interface SpatialBoulderFeature {
 }
 
 export interface BoulderSpatialResponse {
-  type?: "FeatureCollection";
+  type?: "FeatureCollection" | "LunarFeatureCollection";
+  planetary_body?: string;
+  rfc7946_earth_geojson?: boolean;
   analysis_id?: string;
   revision_id?: string;
   coordinate_system_mode?: CoordinateSystemMode;
@@ -606,6 +611,7 @@ export interface ArtifactMetadataResponse {
 export interface ExportCreateRequest {
   create_zip?: boolean;
   include_visualizations?: boolean;
+  include_mission_intelligence?: boolean;
 }
 
 export interface ExportListResponse {
@@ -893,6 +899,8 @@ export interface MissionResultsListResponse<T> {
   analysis_id: string;
   mission_kind?: "LANDING" | "ROVER";
   result_kind?: "SIMULATION" | "COMPARISON";
+  active_revision_id?: string;
+  active_hazard_version?: number;
   count: number;
   results: Array<{
     result_id: string;
@@ -900,6 +908,10 @@ export interface MissionResultsListResponse<T> {
     status: string;
     result_sha256: string;
     created_utc: string;
+    revision_id?: string | null;
+    hazard_version?: number | null;
+    stale?: boolean;
+    staleness?: MissionStalenessInfo;
     summary: Record<string, unknown>;
   }>;
   latest: T | null;
@@ -1074,6 +1086,7 @@ export interface SimulationRunRequestPayload {
   screening_sample_count?: number;
   finalist_sample_count?: number;
   search_settings?: LandingOptimizeRequestPayload["search_settings"];
+  custom_poses_xy_theta?: number[][] | null;
   include_sensitivity?: boolean;
   force_recompute?: boolean;
 }

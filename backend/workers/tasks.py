@@ -415,17 +415,17 @@ def _run_export_job(
     )
     cancel_tok.check()
 
+    cur_row = ctx.analysis_repo.get(aid)
+    hver = int((cur_row or {}).get("hazard_version", 1))
+    rev_id = session.revision_history.active_revision.revision_id
+
     vis_paths: list[Path] = []
-    if payload.get("include_visualizations", True):
+    if payload.get("include_visualizations", True) and (cur_row or {}).get("dataset_id") == "apollo17":
         pop_vis = ctx.settings.repo_root / "science" / "reports" / "apollo17_population_v1" / "apollo17_sfd_and_model_comparison.png"
         phot_vis = ctx.settings.repo_root / "science" / "reports" / "apollo17_photometry_v1" / "apollo17_candidate_dark_regions.png"
         for vp in (pop_vis, phot_vis):
             if vp.is_file():
                 vis_paths.append(vp)
-
-    cur_row = ctx.analysis_repo.get(aid)
-    hver = int((cur_row or {}).get("hazard_version", 1))
-    rev_id = session.revision_history.active_revision.revision_id
 
     with tempfile.TemporaryDirectory(prefix=f"lunaris_exp_{aid}_") as tmp:
         miss_files = (

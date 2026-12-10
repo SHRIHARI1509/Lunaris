@@ -1132,6 +1132,14 @@ class VisualizationService:
                         "height_m": rec.get("height_m"),
                         "confidence_raw": rec.get("confidence_raw"),
                         "confidence_calibrated": rec.get("confidence_calibrated"),
+                        **(
+                            {
+                                "pixel_centroid": rec.get("pixel_centroid"),
+                                "polygon_px": rec.get("polygon_px"),
+                            }
+                            if geom is None
+                            else {}
+                        ),
                         "uncertainty_flags": list(rec.get("uncertainty_flags") or []),
                     },
                 }

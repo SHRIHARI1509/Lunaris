@@ -42,6 +42,8 @@ class ModelRegistryService:
         ckpt_rel = "runs/stage02b/EXP-C_yolo26s-seg_20261208T133624Z/stage2_manual/weights/best.pt"
         exp_c_sha = "373073d0b41b710206278d541d7edc17d552c3fdaf4989c537058fa4ea9ff645"
         val_metrics: dict[str, Any] = {}
+        val_full_metrics: dict[str, Any] = {}
+        test_full_metrics: dict[str, Any] = {}
         if rec_path.exists():
             rec_data = json.loads(rec_path.read_text(encoding="utf-8"))
             mblock = rec_data.get("model") or {}
@@ -49,6 +51,8 @@ class ModelRegistryService:
             exp_c_sha = str(mblock.get("checkpoint_sha256") or exp_c_sha).lower()
             sel = rec_data.get("selection") or {}
             val_metrics = dict((sel.get("comparison") or {}).get("EXP-C") or {})
+            val_full_metrics = dict((rec_data.get("validation") or {}).get("metrics") or {})
+            test_full_metrics = dict((rec_data.get("final_test") or {}).get("metrics") or {})
 
         ckpt_abs = (root / ckpt_rel).resolve()
         ckpt_avail = ckpt_abs.is_file()
@@ -61,13 +65,29 @@ class ModelRegistryService:
             self._internal_ckpt_paths["lunaris-v3-exp-c-yolo26s-seg"] = ckpt_abs
 
         bench_summary: dict[str, Any] = {}
+        bench_methods_full: dict[str, Any] = {}
         if bench_path.exists():
             try:
                 bdata = json.loads(bench_path.read_text(encoding="utf-8"))
-                bench_summary = {
-                    k: (mv.get("mask") or {}).get("best_f1_point")
-                    for k, mv in (bdata.get("methods") or {}).items()
-                }
+                for k, mv in (bdata.get("methods") or {}).items():
+                    bench_summary[k] = (mv.get("mask") or {}).get("best_f1_point")
+                    box_blk = mv.get("box") or {}
+                    mask_blk = mv.get("mask") or {}
+                    bench_methods_full[k] = {
+                        "box_ap50": box_blk.get("AP50") or box_blk.get("ap50"),
+                        "box_best_f1": box_blk.get("best_f1_point"),
+                        "box_ece_isotonic": (
+                            ((box_blk.get("calibration") or {}).get("leave_one_group_out_isotonic") or {}).get("ece")
+                            or ((box_blk.get("calibration") or {}).get("isotonic") or {}).get("ece")
+                        ),
+                        "mask_ap50_vector": mask_blk.get("AP50") or mask_blk.get("ap50"),
+                        "mask_best_f1": mask_blk.get("best_f1_point"),
+                        "mask_ece_raw": ((mask_blk.get("calibration") or {}).get("raw") or {}).get("ece"),
+                        "mask_ece_isotonic": (
+                            ((mask_blk.get("calibration") or {}).get("leave_one_group_out_isotonic") or {}).get("ece")
+                            or ((mask_blk.get("calibration") or {}).get("isotonic") or {}).get("ece")
+                        ),
+                    }
             except Exception:
                 pass
 
@@ -81,20 +101,46 @@ class ModelRegistryService:
                 inference_method="standard_yolo" if prof == "quick_scan" else ("adaptive_multiscale" if prof == "precision_scan" else "overlapping_tiled_native"),
             ).applicable
         ]
-        det_profiles = ["quick_scan", "precision_scan"]
+        # Query DetectabilityRegistry dynamically by exact checkpoint SHA-256 (never hardcode!)
+        det_profiles = [
+            prof
+            for prof in ("quick_scan", "regional_scan", "precision_scan")
+            if self._det_reg.evaluate(
+                checkpoint_sha256=exp_c_sha,
+                profile_id=prof,
+                source_gsd_m_per_px=0.6,
+                required_diameter_m=3.6,
+                detector_g1_optimized=False,
+                require_g1_validation=False,
+            ).eval_fingerprint_sha256 is not None
+        ]
+
+        combined_val_metrics: dict[str, Any] = {
+            **val_metrics,
+            "val_box_precision": (val_full_metrics.get("box") or {}).get("precision"),
+            "val_box_recall": (val_full_metrics.get("box") or {}).get("recall"),
+            "val_mask_precision": (val_full_metrics.get("mask") or {}).get("precision"),
+            "val_mask_recall": (val_full_metrics.get("mask") or {}).get("recall"),
+            "test_54img_box_precision": (test_full_metrics.get("box") or {}).get("precision"),
+            "test_54img_box_recall": (test_full_metrics.get("box") or {}).get("recall"),
+            "test_54img_box_mAP50": (test_full_metrics.get("box") or {}).get("mAP50"),
+            "test_54img_mask_mAP50": (test_full_metrics.get("mask") or {}).get("mAP50"),
+            "mask_best_f1_by_method": bench_summary,
+            "vector_benchmark_by_method": bench_methods_full,
+        }
 
         exp_c_meta = {
             "scientifically_optimized": False,
             "status_label": "FALLBACK_OPERATIONAL_G1_PENDING" if ckpt_avail else "CHECKPOINT_MISSING",
             "supported_inference_profiles": ["quick_scan", "regional_scan", "precision_scan"],
-            "validation_metrics": {**val_metrics, "mask_best_f1_by_method": bench_summary},
-            "validation_methodology": "Stage 02B frozen 44-image shared_evaluation_v1/val split; regional_scan unbenchmarked on tiles.",
+            "validation_metrics": combined_val_metrics,
+            "validation_methodology": "Stage 02B frozen 44-img shared_evaluation_v1/val (2,803 GT) + 54-img test once; 0.2684 is mask_ratio=4 raster vs 0.5153-0.5505 vector AP50; regional_scan unbenchmarked on tiles.",
             "calibration_available_profiles": cal_profiles,
             "detectability_available_profiles": det_profiles,
             "limitations": [
-                "Gate G1 NOT_PASSED: mask mAP50 (0.2684) and >5 px recall (~0.61-0.64) remain below release targets.",
+                "Gate G1 NOT_PASSED: Ultralytics mask_ratio=4 raster mAP50 is 0.2684 (vector mask AP50 0.5153 quick / 0.5505 precision); >5 px recall (~0.61-0.70) below 90% target.",
                 "regional_scan lacks direct tile-level benchmark entry in exp_c_validation_benchmark.json.",
-                "Zero validation GT labels below ~2.0 m / 1-3 px band.",
+                "Zero validation GT labels below ~2.0 m / 1-3 px band; test split already evaluated once (no fresh blind test).",
             ],
         }
         self._repo.upsert(
@@ -178,7 +224,7 @@ class ModelRegistryService:
                 "inference_ready": avail,
                 "calibration_ready": avail and (prof in cal_profs),
                 "detectability_ready": avail and (prof in det_profs),
-                "g1_approved": False,
+                "g1_approved": avail and bool(meta.get("scientifically_optimized", False)),
             }
         return {
             "model_id": row["model_id"],

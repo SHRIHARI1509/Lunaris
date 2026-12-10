@@ -240,7 +240,18 @@ class ScienceCoordinatorService:
         for r_item in session.revision_history.revisions:
             r_key = f"analyses/{aid}/revisions/{r_item.revision_id}.json"
             if not self._storage.exists(r_key):
-                r_bytes = dump_strict_json({"records": [rec.to_dict() for rec in r_item.active_records]}).encode("utf-8")
+                r_bytes = dump_strict_json(
+                    {
+                        "records": [rec.to_dict() for rec in r_item.active_records],
+                        "rejected_boulder_ids": list(r_item.rejected_boulder_ids),
+                        "accepted_boulder_ids": list(r_item.accepted_boulder_ids),
+                        "uncertain_boulder_ids": list(r_item.uncertain_boulder_ids),
+                        "human_added_boulder_ids": list(r_item.human_added_boulder_ids),
+                        "edited_boulder_ids": list(r_item.edited_boulder_ids),
+                        "unusable_areas_px": list(r_item.unusable_areas_px),
+                        "reviewer_notes": list(r_item.reviewer_notes),
+                    }
+                ).encode("utf-8")
                 self._storage.put_bytes(r_key, r_bytes)
             self._revision_repo.save_revision(
                 {
@@ -506,7 +517,18 @@ class ScienceCoordinatorService:
                     self._metrics.inc("evidence_cache_hits" if primed_any else "evidence_cache_misses")
 
             cfg = row["config"]
-            ckpt_path = self._models.resolve_server_checkpoint_path(row["model_id"])
+            resolved_ckpt = self._models.resolve_server_checkpoint_path(row["model_id"])
+            # Preserve historical completed baselines even if the model_id weight file was later replaced
+            ckpt_path = None
+            if resolved_ckpt is not None and resolved_ckpt.is_file():
+                import hashlib
+
+                h = hashlib.sha256()
+                with resolved_ckpt.open("rb") as f:
+                    for chunk in iter(lambda: f.read(65536), b""):
+                        h.update(chunk)
+                if h.hexdigest().lower() == baseline_analysis.stage02.checkpoint_sha256.lower():
+                    ckpt_path = resolved_ckpt
             req = AnalysisRequest(
                 source_imagery_path=files["imagery"],
                 dem_path=files["dem"],
@@ -538,7 +560,8 @@ class ScienceCoordinatorService:
             if len(revs) > 1:
                 for rrow in revs[1:]:
                     rsum = rrow["summary"]
-                    rec_dicts = json.loads(self._storage.read_bytes(rrow["records_storage_key"]).decode("utf-8"))["records"]
+                    raw_rev_payload = json.loads(self._storage.read_bytes(rrow["records_storage_key"]).decode("utf-8"))
+                    rec_dicts = raw_rev_payload["records"]
                     active_recs = tuple(_record_from_dict(rd) for rd in rec_dicts)
                     rebuilt_rev = DetectionRevision(
                         revision_id=rrow["revision_id"],
@@ -549,14 +572,14 @@ class ScienceCoordinatorService:
                         summary_reason=rsum.get("summary_reason", ""),
                         actions=(),
                         active_records=active_recs,
-                        rejected_boulder_ids=(),
-                        accepted_boulder_ids=(),
-                        uncertain_boulder_ids=(),
-                        human_added_boulder_ids=(),
-                        edited_boulder_ids=(),
-                        unusable_areas_px=(),
-                        reviewer_notes=(),
-                        stale_modules=(),
+                        rejected_boulder_ids=tuple(raw_rev_payload.get("rejected_boulder_ids") or ()),
+                        accepted_boulder_ids=tuple(raw_rev_payload.get("accepted_boulder_ids") or ()),
+                        uncertain_boulder_ids=tuple(raw_rev_payload.get("uncertain_boulder_ids") or ()),
+                        human_added_boulder_ids=tuple(raw_rev_payload.get("human_added_boulder_ids") or ()),
+                        edited_boulder_ids=tuple(raw_rev_payload.get("edited_boulder_ids") or ()),
+                        unusable_areas_px=tuple(raw_rev_payload.get("unusable_areas_px") or ()),
+                        reviewer_notes=tuple(raw_rev_payload.get("reviewer_notes") or ()),
+                        stale_modules=tuple(rsum.get("stale_modules") or ()),
                         catalogue_digest=rrow["catalogue_digest"],
                         baseline_ai_digest=session.revision_history.baseline_digest,
                         is_demonstration_only=bool(rrow["is_demonstration_only"]),

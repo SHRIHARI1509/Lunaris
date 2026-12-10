@@ -730,7 +730,15 @@ export class LunarisApiClient {
   duplicateScenario(
     analysisId: string,
     scenarioId: string,
-    payload: { label: string; notes?: string },
+    payload: {
+      label: string;
+      notes?: string;
+      profile_id?: string | null;
+      distribution?: Record<string, unknown>;
+      search_settings?: Record<string, unknown>;
+      screening_mode?: "strict_scientific" | "exploratory_mapped_only";
+      stage_mode?: "screening" | "finalist" | "two_stage";
+    },
     opts?: ApiRequestOptions
   ): Promise<MissionScenarioRecord> {
     return this.requestJson<MissionScenarioRecord>(

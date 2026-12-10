@@ -431,7 +431,7 @@ export default function LunarCesiumViewer({
         ? Cesium.Color.fromCssColorString("#42D9F5").withAlpha(0.28)
         : Cesium.Color.fromCssColorString("#9275FF").withAlpha(0.14);
 
-      if (showPolygons && feat.geometry.type === "Polygon") {
+      if (showPolygons && feat.geometry?.type === "Polygon") {
         const rings = feat.geometry.coordinates as number[][][];
         const outer = rings[0];
         if (outer && outer.length >= 3) {

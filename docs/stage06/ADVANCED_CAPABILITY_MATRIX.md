@@ -1,7 +1,7 @@
 # Stage 06F — Advanced Scientific Capability Matrix (`LUNARIS RECONSTRUCT`)
 
 **Implementation Scope:** `science/reconstruction/` (`contracts.py`, `capabilities.py`, `stereo/adapter.py`, `illumination/`) & `science/mission/advanced/` (`height_clearance.py`, `residual_exposure.py`)  
-**API Surface:** `GET /api/v1/analyses/{analysis_id}/mission-capabilities` (`discover_advanced_capabilities`)  
+**API Surface:** `GET /v1/analyses/{analysis_id}/mission-capabilities` (`discover_advanced_capabilities`)  
 **Apollo 17 Summary:** **`0 / 6` advanced reconstruction capabilities operational on the blended offline Apollo 17 dataset** (all implemented as deterministic, fail-closed contracts with synthetic validation only).
 
 ---

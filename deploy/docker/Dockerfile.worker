@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN pip install --no-cache-dir \
     fastapi uvicorn pydantic pydantic-settings sqlalchemy psycopg[binary] boto3 PyJWT \
-    redis rq pillow numpy scipy shapely rasterio pyproj ultralytics
+    redis rq pillow numpy scipy shapely rasterio pyproj ultralytics sahi matplotlib
 
 COPY backend /app/backend
 COPY science /app/science
@@ -24,5 +24,5 @@ COPY ml /app/ml
 RUN useradd --create-home --shell /bin/bash lunaris && chown -R lunaris:lunaris /app
 USER lunaris
 
-CMD ["python", "-m", "rq.cli", "worker", "--url", "${LUNARIS_REDIS_URL:-redis://redis:6379/0}", "${LUNARIS_REDIS_QUEUE_NAME:-lunaris_science}"]
+CMD ["sh", "-c", "python -m rq.cli worker --url \"${LUNARIS_REDIS_URL:-redis://redis:6379/0}\" \"${LUNARIS_REDIS_QUEUE_NAME:-lunaris_science}\""]
 
