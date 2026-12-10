@@ -54,6 +54,7 @@ def build_simulation_cache_key(
     finalist_n: int,
     custom_poses: Sequence[tuple[float, float, float]] | None = None,
     include_sensitivity: bool = False,
+    search_cfg: CandidateSearchConfig | None = None,
 ) -> str:
     """Versioned simulation cache key isolated from display state & AI inference."""
     payload = {
@@ -72,6 +73,16 @@ def build_simulation_cache_key(
         "custom_poses": [[round(x, 3), round(y, 3), round(t, 2)] for x, y, t in custom_poses]
         if custom_poses
         else None,
+        "search_cfg": (
+            {
+                "pos": search_cfg.position_step_m,
+                "ang": search_cfg.orientation_step_deg,
+                "max_checks": search_cfg.max_exact_checks,
+                "top_k": search_cfg.top_k,
+            }
+            if search_cfg
+            else None
+        ),
         "include_sensitivity": include_sensitivity,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:24]
@@ -114,6 +125,13 @@ class TouchdownSimulationEngine:
         elif stage_mode == "finalist":
             scr_n = fin_n
 
+        cfg = search_cfg or CandidateSearchConfig(
+            position_step_m=1.0,
+            orientation_step_deg=15.0,
+            top_k=5,
+            min_separation_m=max(6.0, profile.body_length_m * 1.25),
+            max_exact_checks=1200,
+        )
         cache_key = build_simulation_cache_key(
             profile,
             evidence,
@@ -124,6 +142,7 @@ class TouchdownSimulationEngine:
             fin_n,
             custom_poses=custom_poses_xy_theta,
             include_sensitivity=include_sensitivity,
+            search_cfg=cfg,
         )
         if not force_recompute and cache_key in self._cache:
             cached = self._cache[cache_key]
@@ -139,13 +158,6 @@ class TouchdownSimulationEngine:
             progress_cb(0.05, "Assessing compatibility & scientific gates")
 
         gate = assess_landing_mission_gate(profile, evidence, screening_mode=screening_mode)
-        cfg = search_cfg or CandidateSearchConfig(
-            position_step_m=2.0,
-            orientation_step_deg=30.0,
-            top_k=5,
-            min_separation_m=max(6.0, profile.body_length_m * 1.25),
-            max_exact_checks=1200,
-        )
 
         def _empty_result(status_out: str, scr_meta: Any) -> TouchdownSimulationResult:
             res = TouchdownSimulationResult(
@@ -204,6 +216,7 @@ class TouchdownSimulationEngine:
             return _empty_result(gate.outcome_status, scr_batch.metadata)
 
         # Resolve candidate pool (either explicit custom poses or bounded coarse-to-fine nominal survivors)
+        opt_stats = None
         if custom_poses_xy_theta:
             nominal_evals = [
                 evaluate_footprint_constraints(profile, evidence, xm, ym, th)
@@ -212,7 +225,7 @@ class TouchdownSimulationEngine:
         else:
             if progress_cb:
                 progress_cb(0.15, "Selecting nominal candidate poses")
-            all_evals, _ = run_coarse_to_fine_landing_optimization(
+            all_evals, opt_stats = run_coarse_to_fine_landing_optimization(
                 profile, evidence, cfg, cancel_token=cancel_token
             )
             feas_nominal = [e for e in all_evals if e.feasible]
@@ -283,7 +296,7 @@ class TouchdownSimulationEngine:
             expl = (
                 f"[{sc_label}] Under assumed {dist.sampling_method} (N={exp.sample_count}, sigma=({dist.sigma_x_m}m, {dist.sigma_y_m}m)): "
                 f"P(H)={exp.p_h*100:.2f}% ({exp.h_count}), P(U)={exp.p_u*100:.2f}% ({exp.u_count}), "
-                f"P(H|U)={exp.p_h_or_u*100:.2f}% ({exp.h_or_u_count}) {ci_txt}; median clearance {exp.clearance_quantiles.median_m:.2f} m."
+                f"P(H ∪ U)={exp.p_h_or_u*100:.2f}% ({exp.h_or_u_count}) {ci_txt}; median clearance {exp.clearance_quantiles.median_m:.2f} m."
             )
             return CandidateSimulationRecord(
                 candidate_id=nom_ev.candidate_id,
@@ -383,6 +396,20 @@ class TouchdownSimulationEngine:
                     else "Single-stage shared sample evaluation."
                 ),
                 "nominal_pool_count": len(nominal_evals),
+                "search_configuration": {
+                    "position_step_m": cfg.position_step_m,
+                    "orientation_step_deg": cfg.orientation_step_deg,
+                    "refinement_position_step_m": cfg.refinement_position_step_m,
+                    "refinement_orientation_step_deg": cfg.refinement_orientation_step_deg,
+                    "max_exact_checks": cfg.max_exact_checks,
+                    "custom_poses_used": bool(custom_poses_xy_theta),
+                },
+                "candidate_domain": {
+                    "coarse_centers_generated": opt_stats.coarse_centers_generated if opt_stats else len(nominal_evals),
+                    "coarse_centers_survived": opt_stats.coarse_centers_survived if opt_stats else len(nominal_evals),
+                    "total_exact_checks": opt_stats.total_exact_checks if opt_stats else len(nominal_evals),
+                    "is_exhaustive_global_optimum": False,
+                },
             },
             coordinate_system_mode=evidence.grid.coordinate_system_mode,
             crs_id=evidence.grid.crs.crs_id if evidence.grid.crs else None,

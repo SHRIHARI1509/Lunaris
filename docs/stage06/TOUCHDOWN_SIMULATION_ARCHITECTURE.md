@@ -49,7 +49,7 @@ CandidateSearch (Stage 06A/06B) -> Spatially Distinct Finalist Poses
   ├── Gate Check: strict_scientific + !full_suitability_supported -> Abstain (candidates=[])
   ├── Stage 1 (Screening): Shared batch (seed, N_scr = 1000 MC or 1024 Sobol) across finalists
   ├── Stage 2 (Finalist): Independent seed (seed + 7919, N_fin = 10000 MC or 8192 Sobol) on finalists
-  ├── Summary & Attribution: P(H), P(U), P(H|U), Wilson / Scramble Variability, Quantiles, Contours
+  ├── Summary & Attribution: P(H), P(U), P(H ∪ U), Wilson / Scramble Variability, Quantiles, Contours
   ├── Risk-Aware Ranking + 5-Objective Pareto Frontier
   └── Optional Sensitivity Suite: Reuses shared finalist (z_xy, z_theta) across 6 assumption sweeps
 ```

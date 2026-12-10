@@ -43,12 +43,13 @@ def summarize_exposure_metrics(
     if (h_only + u_only + h_and_u + neither) != n:
         raise RuntimeError("Partition sum mismatch in touchdown event counts.")
     if h_or_u != (h_cnt + u_cnt - h_and_u):
-        raise RuntimeError("Inclusion-exclusion mismatch: P(H|U) != P(H) + P(U) - P(H&U).")
+        raise RuntimeError("Inclusion-exclusion mismatch: P(H ∪ U) != P(H) + P(U) - P(H ∩ U).")
 
     p_h = round(h_cnt / float(n), 8)
     p_u = round(u_cnt / float(n), 8)
     p_h_and_u = round(h_and_u / float(n), 8)
     p_h_or_u = round(h_or_u / float(n), 8)
+    p_h_given_u = round(h_and_u / float(u_cnt), 8) if u_cnt > 0 else None
     comp = round(neither / float(n), 8)
 
     cause_counts = {
@@ -98,6 +99,7 @@ def summarize_exposure_metrics(
         p_u=p_u,
         p_h_and_u=p_h_and_u,
         p_h_or_u=p_h_or_u,
+        p_h_given_u=p_h_given_u,
         complement_neither_fraction=comp,
         slope_violation_count=cause_counts["slope_exceeded"],
         roughness_violation_count=cause_counts["roughness_exceeded"],

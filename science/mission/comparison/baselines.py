@@ -39,11 +39,11 @@ def run_fair_paired_baseline_comparison(
     Abstaining methods yield `abstained=True` and `p_* = None` (never zero exposure reward!).
     """
     cfg = search_cfg or CandidateSearchConfig(
-        position_step_m=2.0,
-        orientation_step_deg=30.0,
+        position_step_m=1.0,
+        orientation_step_deg=15.0,
         top_k=5,
         min_separation_m=max(6.0, profile.body_length_m * 1.25),
-        max_exact_checks=1000,
+        max_exact_checks=1200,
     )
     grid = evidence.grid
     minx, miny, maxx, maxy = grid.bounds_projected_m

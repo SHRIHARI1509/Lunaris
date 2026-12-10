@@ -23,7 +23,7 @@ To prevent tiny statistical Monte Carlo jitter from flipping scientifically equi
 A finalist belongs to `pareto_frontier_ids` (`pareto_optimal = True`) iff no other candidate strictly dominates it across:
 $$\min P(H \cup U), \quad \min P(U), \quad \max \text{median\_clearance\_m}, \quad \min \text{slope\_max\_deg}, \quad \max \text{observed\_coverage\_fraction}$$
 
-Notice the operational behavior observed on **Apollo 17**: candidates Rank 1–4 achieve `P(H) = 0.0, P(U) = 0.0, P(H|U) = 0.0` with high median clearances (`44.16 m` at Rank 1), while Rank 5 sits near the AOI margin where `2,162 / 10,000` simulated touchdowns exit valid coverage (`P(U) = 21.62%`). The risk-aware ranker preserves Ranks 1–4 cleanly above Rank 5 regardless of any raw unperturbed deterministic tie.
+Notice the operational behavior observed on **Apollo 17**: candidates Rank 1–4 achieve `P(H) = 0.0, P(U) = 0.0, P(H ∪ U) = 0.0` with high median clearances (`44.16 m` at Rank 1), while Rank 5 sits near the AOI margin where `2,162 / 10,000` simulated touchdowns exit valid coverage (`P(U) = 21.62%`). The risk-aware ranker preserves Ranks 1–4 cleanly above Rank 5 regardless of any raw unperturbed deterministic tie.
 
 ---
 

@@ -33,5 +33,5 @@ If any scenario originates from a different human verification revision, checkpo
 
 Rather than comparing independent Monte Carlo seeds across spacecraft designs or dispersion assumptions, `compare_scenarios_from_session` draws **one shared `(z_xy, z_theta)` array** (`shared_standard_normal_digest`) transformed separately by each scenario's covariance matrix $L_s$ and mean offset:
 - Different $\sigma_{x}, \sigma_y, \rho_{xy}, \sigma_\theta$ or lander footprints experience the exact same underlying normalized random draws (`common random numbers`).
-- All differences in `P(H)`, `P(U)`, `P(H|U)` report paired deltas + McNemar discordant counts (`a_only_discordant`, `b_only_discordant`) with `paired_independence_note`.
+- All differences in `P(H)`, `P(U)`, `P(H ∪ U)` report paired deltas + McNemar discordant counts (`a_only_discordant`, `b_only_discordant`) with `paired_independence_note`.
 - Any abstaining scenario (e.g. `Micro 2m (<3px)` returning `UNSUPPORTED`) yields `abstained = True`, `p_* = null`, and `comparable = False` (`METHOD_ABSTAINED_NO_CANDIDATES`) — strictly forbidding silent `0.0` substitution.

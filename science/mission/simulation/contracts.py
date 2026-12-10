@@ -202,6 +202,7 @@ class ExposureMetricsSummary:
     intervals: dict[str, WilsonInterval] | None
     sobol_variability: dict[str, SobolScrambleVariability] | None
     clearance_quantiles: ClearanceQuantiles
+    p_h_given_u: float | None = None
     complement_label: str = "Neither mapped event observed under the assumed scenario"
 
     def to_dict(self) -> dict[str, Any]:
@@ -218,6 +219,7 @@ class ExposureMetricsSummary:
             "p_u": self.p_u,
             "p_h_and_u": self.p_h_and_u,
             "p_h_or_u": self.p_h_or_u,
+            "p_h_given_u": self.p_h_given_u,
             "complement_neither_fraction": self.complement_neither_fraction,
             "complement_label": self.complement_label,
             "slope_violation_count": self.slope_violation_count,

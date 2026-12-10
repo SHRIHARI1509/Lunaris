@@ -15,7 +15,7 @@ def _quantize(val: float, tol: float) -> int:
 
 
 def risk_rank_sort_key(rec: CandidateSimulationRecord) -> tuple:
-    """Locked lexicographic order: lower P(H|U) -> lower P(H) -> higher clearance -> terrain -> stable ID."""
+    """Locked lexicographic order: lower P(H ∪ U) -> lower P(H) -> higher clearance -> terrain -> stable ID."""
     nom = rec.nominal_evaluation
     ts = nom.get("terrain_stats") or {}
     cov = float(nom.get("observed_coverage_fraction", 0.0))
@@ -36,7 +36,7 @@ def risk_rank_sort_key(rec: CandidateSimulationRecord) -> tuple:
 
 
 def compute_pareto_frontier_ids(records: Sequence[CandidateSimulationRecord]) -> tuple[str, ...]:
-    """Identify non-dominated candidates across (min P(H|U), min P(U), max clearance, min slope, max coverage)."""
+    """Identify non-dominated candidates across (min P(H ∪ U), min P(U), max clearance, min slope, max coverage)."""
     if not records:
         return ()
 

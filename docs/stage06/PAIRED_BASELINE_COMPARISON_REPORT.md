@@ -16,7 +16,7 @@ To eliminate the domain-mismatch bias audited in Task 00, `run_fair_paired_basel
 
 ## 2. Observed Apollo 17 Paired Results (`standard_lander_4m`, `N = 1,000`)
 
-| Selection Method | Domain (`positions_examined` / `poses`) | Nominal Accepted | Mapped False Acceptances | `P(H)` | `P(U)` | `P(H\|U)` | Paired `delta_p_h_or_u` (vs Baseline) |
+| Selection Method | Domain (`positions_examined` / `poses`) | Nominal Accepted | Mapped False Acceptances | `P(H)` | `P(U)` | `P(H ∪ U)` | Paired `delta_p_h_or_u` (vs Baseline) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Baseline A (Fixed-Threshold)** | `15,876` / `15,876` | `0` (**`ABSTAINED`**) | `0` | `null` | `null` | `null` | `comparable = false` (`METHOD_ABSTAINED_NO_CANDIDATES`) |
 | **Baseline B (Centre-Point)** | `15,876` / `15,876` | `13,553` | **`2,756`** (incl. `609` slope violations) | `0.000` | **`0.798`** (`798/1000` `U` hits) | **`0.798`** | Reference for Baseline B diff |

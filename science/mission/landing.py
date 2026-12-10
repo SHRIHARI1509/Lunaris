@@ -181,6 +181,15 @@ class LandingMissionEngine:
             "coarse_rejection_breakdown": run_stats.coarse_rejection_breakdown if run_stats else {},
             "exact_rejection_reason_histogram": rej_hist,
             "is_exhaustive_global_optimum": False,
+            "search_configuration": {
+                "position_step_m": cfg.position_step_m,
+                "orientation_step_deg": cfg.orientation_step_deg,
+                "refinement_position_step_m": cfg.refinement_position_step_m,
+                "refinement_orientation_step_deg": cfg.refinement_orientation_step_deg,
+                "top_k": cfg.top_k,
+                "min_separation_m": cfg.min_separation_m,
+                "max_exact_checks": cfg.max_exact_checks,
+            },
             "abstention_summary": None if official_candidates else abstention_msg,
         }
 
