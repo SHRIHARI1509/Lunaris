@@ -26,7 +26,7 @@
 
 - [ ] Provision Redis + RQ worker running `.venv-ml` / `.venv-geo` subprocess bridge cleanly without exhausting container RAM (track cold two-stage Sobol/MC `10,000`-draw worker timeout `>= 180 s`).
 - [ ] Ensure `SIMULATE_TOUCHDOWN`, `COMPARE_MISSION_SCENARIOS`, `LANDING_OPTIMIZATION`, and `ROVER_ROUTE` never mutate parent analysis `execution_state`.
-- [ ] *(Optional for G6)* Deploy Linux ASP / USGS ISIS / SPICE stereo worker container and export `LUNARIS_STEREO_WORKER_URL`; verify `GET /api/v1/analyses/{id}/mission-capabilities` transitions `stereo_stack_probe.ready` accurately.
+- [ ] *(Optional for G6)* Deploy Linux ASP / USGS ISIS / SPICE stereo worker container and export `LUNARIS_STEREO_WORKER_URL`; verify `GET /v1/analyses/{id}/mission-capabilities` transitions `stereo_stack_probe.ready` accurately.
 
 ## 5. Frontend Production Build & Container Smoke Test
 
