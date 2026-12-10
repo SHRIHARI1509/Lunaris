@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { motion } from "motion/react";
 import { CommandPalette, type PaletteCommand } from "@/components/command/CommandPalette";
+import { GuidedExperienceBar } from "@/components/demo/GuidedExperienceBar";
+import { PresentationShowcase } from "@/components/demo/PresentationShowcase";
 import { InspectorDrawer } from "@/components/shell/InspectorDrawer";
 import { SidebarNav } from "@/components/shell/SidebarNav";
 import { TopBar } from "@/components/shell/TopBar";
@@ -29,12 +32,15 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const {
     theme,
     toggleTheme,
     reducedMotionPref,
+    setReducedMotionPref,
     experienceLevel,
     setExperienceLevel,
+    setPresentationMode,
     commandPaletteOpen,
     setCommandPaletteOpen,
     inspectorOpen,
@@ -78,31 +84,64 @@ export function AppShell({
         run: () => router.push("/workspace"),
       },
       {
+        id: "explorer:global",
+        label: "Explorer: Global Lunar Globe",
+        category: "Explorer",
+        run: () => router.push("/explorer?mode=global"),
+      },
+      {
+        id: "explorer:2d",
+        label: "Explorer: Regional 2D Orthomosaic",
+        category: "Explorer",
+        run: () => router.push("/explorer?mode=regional2d"),
+      },
+      {
+        id: "explorer:3d",
+        label: "Explorer: 3D DEM Terrain",
+        category: "Explorer",
+        run: () => router.push("/explorer?mode=terrain3d"),
+      },
+      {
         id: "pref:theme",
         label: `Switch to ${theme === "dark" ? "Light" : "Dark"} Theme`,
         category: "Appearance",
         run: toggleTheme,
       },
       {
+        id: "pref:motion",
+        label: reducedMotionPref === "reduce" ? "Enable Full Motion" : "Enable Reduced Motion",
+        category: "Accessibility",
+        run: () => setReducedMotionPref(reducedMotionPref === "reduce" ? "normal" : "reduce"),
+      },
+      {
         id: "mode:guided",
         label: "Switch to Guided Experience",
         category: "Experience",
-        run: () => setExperienceLevel("guided"),
+        run: () => {
+          setPresentationMode(false);
+          setExperienceLevel("guided");
+        },
       },
       {
         id: "mode:professional",
         label: "Switch to Professional Experience",
         category: "Experience",
-        run: () => setExperienceLevel("professional"),
+        run: () => {
+          setPresentationMode(false);
+          setExperienceLevel("professional");
+        },
       },
       {
         id: "mode:presentation",
-        label: "Enter Presentation Mode",
+        label: "Enter 10-Scene Presentation Mode",
         category: "Experience",
-        run: () => setExperienceLevel("presentation"),
+        run: () => {
+          setExperienceLevel("presentation");
+          setPresentationMode(true);
+        },
       },
     ];
-  }, [router, theme, toggleTheme, setExperienceLevel]);
+  }, [router, theme, toggleTheme, reducedMotionPref, setReducedMotionPref, setExperienceLevel, setPresentationMode]);
 
   return (
     <div
@@ -115,9 +154,21 @@ export function AppShell({
       <SidebarNav />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar title={title} subtitle={subtitle} actions={topBarActions} />
+        <GuidedExperienceBar />
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <main className={noPadding ? "relative min-w-0 flex-1 overflow-hidden" : "min-w-0 flex-1 overflow-y-auto p-6"}>
-            {children}
+            {reducedMotionPref === "reduce" || noPadding ? (
+              children
+            ) : (
+              <motion.div
+                key={pathname}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.16, ease: "easeOut" }}
+              >
+                {children}
+              </motion.div>
+            )}
           </main>
           <InspectorDrawer
             open={inspectorOpen && Boolean(inspectorContent)}
@@ -129,6 +180,7 @@ export function AppShell({
           </InspectorDrawer>
         </div>
       </div>
+      <PresentationShowcase />
       <CommandPalette
         open={commandPaletteOpen}
         commands={commands}
