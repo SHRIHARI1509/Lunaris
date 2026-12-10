@@ -218,7 +218,15 @@ export function HazardControlsPanel({
           title="Mapped Hazard Summary"
           subtitle={
             summary
-              ? `Version h${summary.hazard_version} • ${summary.processing_duration_ms?.toFixed(1) ?? "?"} ms (${summary.cache_hit ? "Cache HIT" : "Rebuild"})`
+              ? `Version h${summary.hazard_version} • ${
+                  summary.cache_hit
+                    ? summary.processing_duration_ms && summary.processing_duration_ms > 0
+                      ? `Cached (${summary.processing_duration_ms.toFixed(1)} ms)`
+                      : "Cached Result"
+                    : summary.processing_duration_ms && summary.processing_duration_ms > 0
+                      ? `${summary.processing_duration_ms.toFixed(1)} ms (Computed)`
+                      : "Previously Computed (Timing N/A)"
+                }`
               : "Awaiting analysis results"
           }
         />
