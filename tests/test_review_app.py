@@ -774,6 +774,51 @@ class ReviewAppTests(unittest.TestCase):
             tie_latest = s1c.load_review_decisions(rev_dir)[unrelated["image"]]
             self.assertEqual((tie_latest["decision"], tie_latest["reviewer_id"]), ("approved", "tie_b"))
 
+    def test_disagreement_queue_independent_third_reviewer_and_reconciled_v2_isolation(self):
+        """Confirm disagreement_eval preserves both prior tracks and isolates third-reviewer v2 records."""
+        with tempfile.TemporaryDirectory() as tmp:
+            man_dir = Path(tmp) / "manifests"
+            rev_dir = man_dir / "review"
+            shutil.copytree(s1c.REVIEW_DIR, rev_dir)
+            store = ReviewStore(extracted_root=s1b.EXTRACTED_DIR, review_dir=rev_dir)
+            items = store.list_queue(queue_type="disagreement_eval")
+            self.assertEqual(len(items), 25)
+            first = items[0]
+            self.assertIn("local_idxy", first["disagreement_metadata"])
+            self.assertIn("github_rix_oxo", first["disagreement_metadata"])
+
+            orig_dec_bytes = (rev_dir / "review_decisions.csv").read_bytes()
+            store.auth.register_account("oxo", "pass-oxo")
+            store.auth.register_account("third_curator", "pass-third")
+            tok_prior = store.auth.login("oxo", "pass-oxo")["token"]
+            tok_third = store.auth.login("third_curator", "pass-third")["token"]
+
+            # Prior reviewers cannot self-adjudicate disagreements
+            with self.assertRaisesRegex(ValueError, "Independent third-reviewer"):
+                store.adjudicate_disagreement(
+                    {"image": first["image"], "adjudication_decision": "approved_consensus", "comments": "self"},
+                    session_token=tok_prior,
+                )
+
+            # Third reviewer saves reconciled polygon correction + adjudication into tracks/reconciled_v2
+            store.save_reconciled_correction(
+                {
+                    "image": first["image"],
+                    "rationale": "Reconciled small missed boulder",
+                    "polygons": [{"class_id": 0, "points": [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]]}],
+                },
+                session_token=tok_third,
+            )
+            res = store.adjudicate_disagreement(
+                {"image": first["image"], "adjudication_decision": "corrected_and_reconciled", "comments": "Verified with v2 polygon"},
+                session_token=tok_third,
+            )
+            self.assertEqual(res["disagreement_progress"]["adjudicated"], 1)
+            self.assertEqual(res["disagreement_progress"]["pending"], 24)
+            self.assertTrue((store.reconciled_dir / "adjudication_decisions.csv").is_file())
+            # Historical EXP-C review_decisions.csv remains byte-for-byte untouched
+            self.assertEqual((rev_dir / "review_decisions.csv").read_bytes(), orig_dec_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

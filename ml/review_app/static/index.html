@@ -37,6 +37,7 @@
   <h1>LUNARIS V3 | Annotation Review</h1>
   <div class="controls">
     <select id="queueSelect">
+      <option value="disagreement_eval">Evaluation Disagreements (25)</option>
       <option value="evaluation_val">Validation Tiles (44)</option>
       <option value="evaluation_test">Test Tiles (54, Held-Out)</option>
       <option value="correction_val">Correction Queue: Validation</option>
@@ -79,6 +80,10 @@
       <h3>Tile Metadata</h3>
       <div id="metaBox"></div>
     </div>
+    <div class="card" id="disagreementCard" style="display:none">
+      <h3>Prior Tracks (Preserved)</h3>
+      <div id="disagreementBox"></div>
+    </div>
     <div class="card">
       <h3>Quality Flags</h3>
       <label class="chk"><input type="checkbox" id="flagIncomplete"> Incomplete coverage (<span class="kbd">C</span>)</label>
@@ -98,11 +103,15 @@
       <div id="corrMeta" style="grid-column:1 / -1;color:var(--muted);font-size:10px"></div>
     </div>
     <div class="card" style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-      <h3 style="grid-column:1 / -1">Decision</h3>
-      <button class="btn-ok" onclick="submitDecision('approved')">Approve (<span class="kbd">A</span>)</button>
-      <button class="btn-warn" onclick="submitDecision('correction_requested')">Correction (<span class="kbd">F</span>)</button>
-      <button class="btn-unres" onclick="submitDecision('unresolved')">Unresolved (<span class="kbd">U</span>)</button>
-      <button class="btn-bad" onclick="submitDecision('rejected')">Reject (<span class="kbd">R</span>)</button>
+      <h3 style="grid-column:1 / -1">Decision / Adjudication</h3>
+      <button class="btn-ok" id="btnApprove" onclick="submitDecision('approved')">Approve (<span class="kbd">A</span>)</button>
+      <button class="btn-warn" id="btnCorr" onclick="submitDecision('correction_requested')">Correction (<span class="kbd">F</span>)</button>
+      <button class="btn-unres" id="btnUnres" onclick="submitDecision('unresolved')">Unresolved (<span class="kbd">U</span>)</button>
+      <button class="btn-bad" id="btnReject" onclick="submitDecision('rejected')">Reject (<span class="kbd">R</span>)</button>
+      <button id="btnReconcileKeep" class="btn-ok" style="display:none" onclick="submitAdjudication('approved_consensus')">Adjudicate: Approve As-Is</button>
+      <button id="btnReconcileCorr" class="btn-warn" style="display:none" onclick="submitAdjudication('corrected_and_reconciled')">Adjudicate: Reconciled v2</button>
+      <button id="btnReconcileExcl" class="btn-bad" style="display:none" onclick="submitAdjudication('excluded_with_reason')">Adjudicate: Exclude</button>
+      <button id="btnReconcileUnres" class="btn-unres" style="display:none" onclick="submitAdjudication('unresolved')">Adjudicate: Unresolved</button>
       <button onclick="recordNoChange()">No-Change Adj.</button>
       <button class="btn-ok" onclick="confirmNoChange()">Confirm No-Change</button>
       <div id="statusBanner"></div>
@@ -202,13 +211,19 @@ async function loadQueue() {
   if (gs.options.length <= 1) {
     data.groups.forEach(g => { const o = document.createElement('option'); o.value = g; o.textContent = g; gs.appendChild(o); });
   }
-  updateProgress(data.progress);
+  updateProgress(data.progress, data.disagreement_progress);
   idx = 0;
   await loadCurrent();
 }
 
-function updateProgress(p) {
+function updateProgress(p, dp) {
   const unres = p.unresolved ?? 0;
+  const qt = document.getElementById('queueSelect').value;
+  if (qt === 'disagreement_eval' && dp) {
+    document.getElementById('progressText').textContent =
+      `Disputed Eval: ${dp.adjudicated}/${dp.total_disputed_eval} adjudicated (${dp.pending} pending) -> tracks/reconciled_v2`;
+    return;
+  }
   document.getElementById('progressText').textContent =
     `Reviewed: ${p.reviewed}/${p.total_queued} | Approved: ${p.approved} | Corr: ${p.correction_requested} | Unresolved: ${unres} | Rejected: ${p.rejected}`;
 }
@@ -217,13 +232,34 @@ async function loadCurrent() {
   document.getElementById('counter').textContent = items.length ? `${idx + 1} / ${items.length}` : '0 / 0';
   if (!items.length) { currentImg = null; polygons = []; draw(); document.getElementById('metaBox').innerHTML = 'No items.'; return; }
   const it = items[idx];
-  const prev = it.existing_decision;
+  const qt = document.getElementById('queueSelect').value;
+  const isDisagree = qt === 'disagreement_eval';
+  document.getElementById('disagreementCard').style.display = isDisagree ? 'block' : 'none';
+  ['btnApprove','btnCorr','btnUnres','btnReject'].forEach(id => document.getElementById(id).style.display = isDisagree ? 'none' : 'inline-block');
+  ['btnReconcileKeep','btnReconcileCorr','btnReconcileExcl','btnReconcileUnres'].forEach(id => document.getElementById(id).style.display = isDisagree ? 'inline-block' : 'none');
+
+  if (isDisagree && it.disagreement_metadata) {
+    const dm = it.disagreement_metadata;
+    const rec = it.reconciled_decision;
+    document.getElementById('disagreementBox').innerHTML = [
+      ['Kind / Priority', `${dm.disagreement_kind} (${dm.priority})`],
+      ['Local (idxy)', `${dm.local_idxy.decision} by ${dm.local_idxy.reviewer_id}${dm.local_idxy.comments ? ' — ' + dm.local_idxy.comments : ''}`],
+      ['GitHub (rix/oxo)', `${dm.github_rix_oxo.decision} by ${dm.github_rix_oxo.reviewer_id}${dm.github_rix_oxo.polygon_corrected ? ' [v2 edited]' : ''}${dm.github_rix_oxo.comments ? ' — ' + dm.github_rix_oxo.comments : ''}`],
+      ['Reconciled v2', rec ? `${rec.adjudication_decision} by ${rec.third_reviewer_id}` : 'Pending 3rd reviewer']
+    ].map(([k,v]) => `<div class="kv"><span>${k}</span><strong>${v}</strong></div>`).join('');
+  }
+
+  const prev = isDisagree ? it.reconciled_decision : it.existing_decision;
   document.getElementById('flagIncomplete').checked = prev ? prev.incomplete_coverage === 'True' : false;
   document.getElementById('flagMissing').checked = prev ? prev.suspected_missing_boulders === 'True' : false;
   document.getElementById('flagQuestionable').checked = prev ? prev.questionable_annotations === 'True' : false;
   document.getElementById('comments').value = prev ? (prev.comments || '') : '';
   const banner = document.getElementById('statusBanner');
-  if (prev && prev.decision) {
+  if (isDisagree && it.reconciled_decision) {
+    banner.style.display = 'block';
+    banner.style.background = '#1e3a8a';
+    banner.textContent = `Reconciled v2: ${it.reconciled_decision.adjudication_decision} (${it.reconciled_decision.third_reviewer_id})`;
+  } else if (!isDisagree && prev && prev.decision) {
     banner.style.display = 'block';
     banner.style.background = prev.decision === 'approved' ? '#14532d' : (prev.decision === 'rejected' ? '#7f1d1d' : (prev.decision === 'unresolved' ? '#1e3a8a' : '#78350f'));
     banner.textContent = `Saved: ${prev.decision} (${prev.reviewer_id})`;
@@ -246,8 +282,8 @@ async function loadCurrent() {
   ]);
   currentImg = imgObj;
   polygons = polyData.polygons || [];
-  correctedPolygons = polyData.corrected_polygons || null;
-  latestCorrection = polyData.latest_correction || null;
+  correctedPolygons = isDisagree ? (polyData.reconciled_polygons || polyData.corrected_polygons || null) : (polyData.corrected_polygons || null);
+  latestCorrection = isDisagree ? (polyData.latest_reconciled_correction || polyData.latest_correction || null) : (polyData.latest_correction || null);
   draftPolygons = JSON.parse(JSON.stringify(correctedPolygons || polygons));
   draftPoints = [];
   document.getElementById('corrMeta').textContent = latestCorrection
@@ -362,7 +398,8 @@ async function saveCorrection() {
   const rationale = document.getElementById('comments').value.trim();
   if (!rationale) { alert('Please enter correction rationale in comments.'); document.getElementById('comments').focus(); return; }
   const it = items[idx];
-  const res = await fetch('/api/correction', {
+  const endpoint = document.getElementById('queueSelect').value === 'disagreement_eval' ? '/api/adjudicate/correction' : '/api/correction';
+  const res = await fetch(endpoint, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({
@@ -467,6 +504,28 @@ async function confirmNoChange() {
   alert('Independent no-change confirmation recorded.');
 }
 
+async function submitAdjudication(adjudication_decision) {
+  if (!items.length) return;
+  const reviewer_id = reviewerEl.value.trim();
+  const it = items[idx];
+  const comments = document.getElementById('comments').value.trim();
+  if (!comments) { alert('Please enter rationale/comments for third-reviewer adjudication.'); document.getElementById('comments').focus(); return; }
+  const res = await fetch('/api/adjudicate', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({
+      image: it.image, source_id: it.source_id, region_group: it.region_group, proposed_split: it.proposed_split,
+      adjudication_decision, reviewer_id: activeReviewerId || reviewer_id, comments
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) { alert(data.error || 'Adjudication failed'); return; }
+  it.reconciled_decision = data.adjudication;
+  updateProgress({}, data.disagreement_progress);
+  if (idx + 1 < items.length) { idx++; }
+  await loadCurrent();
+}
+
 document.addEventListener('keydown', e => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
   const k = e.key.toLowerCase();
@@ -486,6 +545,8 @@ document.addEventListener('keydown', e => {
 });
 
 ['queueSelect', 'groupSelect', 'pendingOnly'].forEach(id => document.getElementById(id).addEventListener('change', loadQueue));
+const _urlParams = new URLSearchParams(window.location.search);
+if (_urlParams.get('queue')) { document.getElementById('queueSelect').value = _urlParams.get('queue'); }
 resizeCanvas();
 refreshSession();
 loadQueue();
