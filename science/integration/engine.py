@@ -946,6 +946,7 @@ class LunarisScienceEngine:
         *,
         export_root: str | Path,
         visualization_paths: list[Path] | None = None,
+        mission_exports: dict[str, Any] | None = None,
         create_zip: bool = True,
     ) -> dict[str, Any]:
         """Package full SHA-256 verified `LUNARIS_ANALYSIS/` bundle & optional ZIP archive."""
@@ -970,6 +971,7 @@ class LunarisScienceEngine:
             coordinate_system_mode=session.source_raster.coordinate_system_mode,
             extra_reports=extra_reports,
             visualization_paths=visualization_paths,
+            mission_exports=mission_exports,
             create_zip=create_zip,
             repo_root=self._repo_root,
         )

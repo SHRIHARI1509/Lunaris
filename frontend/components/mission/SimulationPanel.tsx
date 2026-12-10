@@ -363,6 +363,12 @@ export function SimulationPanel({
             }
           />
           <div className="space-y-2.5 p-3 text-xs">
+            {simulationResult.stale && (
+              <div className="rounded border border-[#E9C46A]/60 bg-[#E9C46A]/15 p-2 text-[10px] text-[#E9C46A]">
+                <AlertTriangle className="mr-1 inline h-3 w-3" />
+                <strong>STALE RESULT ({simulationResult.revision_id}):</strong> Underlying review revision or hazard thresholds changed. Re-run simulation above to update recommendations.
+              </div>
+            )}
             {candPool.length === 0 ? (
               <div className="rounded border border-[#e76f51]/40 bg-[#e76f51]/10 p-2 text-[11px] text-[#FF9F89]">
                 <ShieldAlert className="mr-1 inline h-3.5 w-3.5" />

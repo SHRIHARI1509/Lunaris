@@ -428,10 +428,16 @@ def _run_export_job(
     rev_id = session.revision_history.active_revision.revision_id
 
     with tempfile.TemporaryDirectory(prefix=f"lunaris_exp_{aid}_") as tmp:
+        miss_files = (
+            ctx.mission_service.build_mission_export_files(aid)
+            if payload.get("include_mission_intelligence", True) and hasattr(ctx, "mission_service")
+            else None
+        )
         exp = science.engine.export_analysis(
             aid,
             export_root=tmp,
             visualization_paths=vis_paths,
+            mission_exports=miss_files,
             create_zip=bool(payload.get("create_zip", True)),
         )
         cancel_tok.check()
@@ -468,17 +474,9 @@ def _run_optimize_landing_job(
     )
     cancel_tok.check()
 
+    from science.mission.candidate_generation import build_candidate_search_config
     profile = resolve_spacecraft_profile(payload)
-    s_raw = payload.get("search_settings") or {}
-    cfg = CandidateSearchConfig(
-        position_step_m=float(s_raw.get("position_step_m", 2.0)),
-        orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
-        refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
-        refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
-        top_k=int(s_raw.get("top_k", 5)),
-        min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
-        max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
-    )
+    cfg = build_candidate_search_config(payload.get("search_settings"), default_max_exact_checks=2400)
     screening_mode = str(payload.get("screening_mode", "strict_scientific"))
     res = mission.landing_engine.optimize_from_session(
         session,
@@ -592,18 +590,10 @@ def _run_simulate_touchdown_job(
     session = science.ensure_session_loaded(aid)
     cancel_tok.check()
 
+    from science.mission.candidate_generation import build_candidate_search_config
     profile = resolve_spacecraft_profile(payload)
     dist = resolve_distribution_spec(payload)
-    s_raw = payload.get("search_settings") or {}
-    cfg = CandidateSearchConfig(
-        position_step_m=float(s_raw.get("position_step_m", 2.0)),
-        orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
-        refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
-        refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
-        top_k=int(s_raw.get("top_k", 5)),
-        min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
-        max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
-    )
+    cfg = build_candidate_search_config(payload.get("search_settings"), default_max_exact_checks=2400)
     custom_poses = (
         [(float(p[0]), float(p[1]), float(p[2])) for p in payload["custom_poses_xy_theta"]]
         if payload.get("custom_poses_xy_theta")
@@ -688,18 +678,10 @@ def _run_compare_scenarios_job(
     )
 
     if kind == "paired_baselines":
+        from science.mission.candidate_generation import build_candidate_search_config
         profile = resolve_spacecraft_profile(payload)
         dist = resolve_distribution_spec(payload)
-        s_raw = payload.get("search_settings") or {}
-        cfg = CandidateSearchConfig(
-            position_step_m=float(s_raw.get("position_step_m", 2.0)),
-            orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
-            refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
-            refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
-            top_k=int(s_raw.get("top_k", 5)),
-            min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
-            max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
-        )
+        cfg = build_candidate_search_config(payload.get("search_settings"), default_max_exact_checks=2400)
         res_dict = mission.comparison_engine.compare_baselines_from_session(
             session,
             profile,
@@ -739,18 +721,10 @@ def _run_compare_scenarios_job(
                 created_utc=sd.get("created_utc", ""),
             )
             scen_objs.append(sr)
+            from science.mission.candidate_generation import build_candidate_search_config
             prof_s = resolve_spacecraft_profile({"custom_profile": sd["profile"]})
             dist_s = resolve_distribution_spec({"distribution": sd["distribution"]})
-            s_raw = sd["search_settings"]
-            cfg_s = CandidateSearchConfig(
-                position_step_m=float(s_raw.get("position_step_m", 2.0)),
-                orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
-                refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
-                refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
-                top_k=int(s_raw.get("top_k", 5)),
-                min_separation_m=float(s_raw.get("min_separation_m", 6.0)),
-                max_exact_checks=int(s_raw.get("max_exact_checks", 2400)),
-            )
+            cfg_s = build_candidate_search_config(sd["search_settings"], default_max_exact_checks=2400)
             scen_specs.append((prof_s, dist_s, cfg_s))
 
         res_dict = mission.comparison_engine.compare_scenarios_from_session(

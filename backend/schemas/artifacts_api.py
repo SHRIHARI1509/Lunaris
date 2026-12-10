@@ -23,6 +23,7 @@ class ArtifactMetadataResponse(BaseModel):
 class ExportCreateRequest(StrictApiModel):
     create_zip: bool = True
     include_visualizations: bool = True
+    include_mission_intelligence: bool = True
 
 
 class ExportSummaryResponse(BaseModel):

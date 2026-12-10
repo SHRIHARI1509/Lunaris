@@ -40,7 +40,7 @@ class SpacecraftProfileInput(BaseModel):
 
 
 class LandingSearchSettingsInput(BaseModel):
-    position_step_m: float = Field(2.0, ge=0.5, le=20.0)
+    position_step_m: float = Field(1.0, ge=0.5, le=20.0)
     orientation_step_deg: float = Field(15.0, ge=1.0, le=90.0)
     refinement_position_step_m: float = Field(0.5, ge=0.25, le=5.0)
     refinement_orientation_step_deg: float = Field(5.0, ge=1.0, le=45.0)
@@ -170,3 +170,19 @@ class MissionResultSummaryItem(BaseModel):
     summary: dict[str, Any]
     result_sha256: str
     created_utc: str
+
+
+class HeightClearanceCheckRequest(BaseModel):
+    underbody_clearance_m: float = Field(1.5, gt=0.05, le=20.0)
+    use_synthetic_fixture: bool = False
+
+
+class ScenarioDuplicateRequest(BaseModel):
+    label: str = Field(..., min_length=1, max_length=120)
+    profile_id: str | None = None
+    custom_profile: SpacecraftProfileInput | None = None
+    distribution: TouchdownDistributionInput | None = None
+    search_settings: LandingSearchSettingsInput | None = None
+    screening_mode: Literal["strict_scientific", "exploratory_mapped_only"] | None = None
+    stage_mode: Literal["screening", "finalist", "two_stage"] | None = None
+    notes: str = Field("", max_length=500)

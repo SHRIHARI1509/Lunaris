@@ -160,6 +160,7 @@ def export_analysis_bundle(
     coordinate_system_mode: str,
     extra_reports: dict[str, Any] | None = None,
     visualization_paths: list[Path] | None = None,
+    mission_exports: dict[str, Any] | None = None,
     create_zip: bool = True,
     repo_root: str | Path | None = None,
 ) -> dict[str, Any]:
@@ -240,6 +241,20 @@ def export_analysis_bundle(
             dst = vis_dir / Path(vp).name
             shutil.copy2(vp, dst)
             written_files.append((dst, "visualization"))
+
+    # 3b. Stage 06G Mission Intelligence Artifacts (Lunar CRS preserved, never Earth WGS84)
+    if mission_exports:
+        miss_dir = bundle_dir / "mission"
+        miss_dir.mkdir(parents=True, exist_ok=True)
+        for fname, content in mission_exports.items():
+            if content is None:
+                continue
+            mp = miss_dir / fname
+            if fname.lower().endswith(".md") or isinstance(content, str):
+                mp.write_text(str(content), encoding="utf-8")
+            else:
+                mp.write_text(dump_strict_json(content), encoding="utf-8")
+            written_files.append((mp, "mission_intelligence"))
 
     # 4. Summary, Provenance & README
     sum_path = bundle_dir / "scientific_summary.json"

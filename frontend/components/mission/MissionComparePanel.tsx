@@ -39,6 +39,7 @@ export interface MissionComparePanelProps {
   isSubmittingComparison: boolean;
   error: string | null | undefined;
   onCreateScenario: (payload: MissionScenarioCreatePayload) => void;
+  onDuplicateScenario?: (scenarioId: string, label: string) => void;
   onRunComparison: (payload: MissionComparisonRequestPayload) => void;
   theme: "dark" | "light";
 }
@@ -53,6 +54,7 @@ export function MissionComparePanel({
   isSubmittingComparison,
   error,
   onCreateScenario,
+  onDuplicateScenario,
   onRunComparison,
   theme,
 }: MissionComparePanelProps) {
@@ -269,8 +271,22 @@ export function MissionComparePanel({
                           />
                           <span>{sc.label}</span>
                         </span>
-                        <span className="font-mono-tech text-[9px] text-[var(--text-secondary)]">
-                          {String(sc.profile.profile_id ?? "")} · σ={String(sc.distribution.sigma_x_m ?? "")}m
+                        <span className="flex items-center gap-1.5 font-mono-tech text-[9px] text-[var(--text-secondary)]">
+                          <span>
+                            {String(sc.profile.profile_id ?? "")} · σ={String(sc.distribution.sigma_x_m ?? "")}m
+                          </span>
+                          {onDuplicateScenario && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                onDuplicateScenario(sc.scenario_id, `${sc.label} (Clone)`);
+                              }}
+                              className="rounded border border-[var(--border-subtle)] px-1 py-0.5 text-[9px] text-[var(--accent-primary)] hover:bg-[var(--bg-elevated)]"
+                            >
+                              Clone
+                            </button>
+                          )}
                         </span>
                       </label>
                     );
@@ -319,6 +335,12 @@ export function MissionComparePanel({
             }
           />
           <div className="space-y-2.5 p-3 text-xs">
+            {comparisonResult.stale && (
+              <div className="rounded border border-[#E9C46A]/60 bg-[#E9C46A]/15 p-2 text-[10px] text-[#E9C46A]">
+                <AlertTriangle className="mr-1 inline h-3 w-3" />
+                <strong>STALE COMPARISON ({comparisonResult.revision_id}):</strong> Underlying analysis revision or hazard version changed since this comparison ran.
+              </div>
+            )}
             {comparisonResult.evidence_compatible === false && comparisonResult.compatibility_warnings && (
               <div className="rounded border border-[#e76f51]/50 bg-[#e76f51]/15 p-2 text-[10px] text-[#FF9F89]">
                 <AlertTriangle className="mr-1 inline h-3 w-3" />

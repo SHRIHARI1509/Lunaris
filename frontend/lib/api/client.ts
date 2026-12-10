@@ -19,15 +19,18 @@ import type {
   HazardRecalculateResponse,
   HazardSummaryResponse,
   HealthResponse,
+  HeightClearanceCheckResult,
   JobCancelResponse,
   JobEventItem,
   JobStatusResponse,
   LandingOptimizationResult,
   LandingOptimizeRequestPayload,
   MissionAssessResponse,
+  MissionCapabilitiesResponse,
   MissionComparisonRequestPayload,
   MissionComparisonResult,
   MissionJobAcceptedResponse,
+  MissionReportBundle,
   MissionRequirementsInput,
   MissionResultsListResponse,
   MissionScenarioCreatePayload,
@@ -692,6 +695,61 @@ export class LunarisApiClient {
   ): Promise<MissionResultsListResponse<MissionComparisonResult>> {
     return this.requestJson<MissionResultsListResponse<MissionComparisonResult>>(
       `/v1/analyses/${encodeURIComponent(analysisId)}/comparisons`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  getMissionCapabilities(
+    analysisId: string,
+    opts?: ApiRequestOptions
+  ): Promise<MissionCapabilitiesResponse> {
+    return this.requestJson<MissionCapabilitiesResponse>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/mission-capabilities`,
+      { method: "GET", isIdempotent: true },
+      opts
+    );
+  }
+
+  checkHeightClearance(
+    analysisId: string,
+    payload: { underbody_clearance_m: number; use_synthetic_fixture: boolean },
+    opts?: ApiRequestOptions
+  ): Promise<HeightClearanceCheckResult> {
+    return this.requestJson<HeightClearanceCheckResult>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/mission-height-check`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      opts
+    );
+  }
+
+  duplicateScenario(
+    analysisId: string,
+    scenarioId: string,
+    payload: { label: string; notes?: string },
+    opts?: ApiRequestOptions
+  ): Promise<MissionScenarioRecord> {
+    return this.requestJson<MissionScenarioRecord>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/scenarios/${encodeURIComponent(scenarioId)}/duplicate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      opts
+    );
+  }
+
+  getMissionReport(
+    analysisId: string,
+    opts?: ApiRequestOptions
+  ): Promise<MissionReportBundle> {
+    return this.requestJson<MissionReportBundle>(
+      `/v1/analyses/${encodeURIComponent(analysisId)}/mission-report`,
       { method: "GET", isIdempotent: true },
       opts
     );

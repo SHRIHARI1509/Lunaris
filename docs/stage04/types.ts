@@ -158,6 +158,7 @@ export interface DatasetUploadResponse {
 export interface ExportCreateRequest {
   create_zip?: boolean;
   include_visualizations?: boolean;
+  include_mission_intelligence?: boolean;
 }
 
 export interface HTTPValidationError {
@@ -226,6 +227,11 @@ export interface HealthResponse {
   stage: string;
   g1_detector_passed?: boolean;
   g2_scientific_release_passed?: boolean;
+}
+
+export interface HeightClearanceCheckRequest {
+  underbody_clearance_m?: number;
+  use_synthetic_fixture?: boolean;
 }
 
 export interface JobCancelResponse {
@@ -484,6 +490,17 @@ export interface RoverRouteRequest {
   destination: CoordinatePointInput;
   allow_exploratory_mapped_only?: boolean;
   force_recompute?: boolean;
+}
+
+export interface ScenarioDuplicateRequest {
+  label: string;
+  profile_id?: string | null;
+  custom_profile?: SpacecraftProfileInput | null;
+  distribution?: TouchdownDistributionInput | null;
+  search_settings?: LandingSearchSettingsInput | null;
+  screening_mode?: "strict_scientific" | "exploratory_mapped_only" | null;
+  stage_mode?: "screening" | "finalist" | "two_stage" | null;
+  notes?: string;
 }
 
 export interface SimulationRunRequest {

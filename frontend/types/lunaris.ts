@@ -806,6 +806,8 @@ export interface LandingOptimizationResult {
   is_flight_certified: boolean;
   created_utc: string;
   result_sha256?: string;
+  stale?: boolean;
+  staleness?: MissionStalenessInfo;
 }
 
 export interface RoverRouteRequestPayload {
@@ -874,6 +876,8 @@ export interface RoverRouteResult {
   is_traversability_guaranteed: boolean;
   created_utc: string;
   result_sha256?: string;
+  stale?: boolean;
+  staleness?: MissionStalenessInfo;
 }
 
 export interface MissionJobAcceptedResponse {
@@ -965,6 +969,7 @@ export interface ExposureMetricsSummary {
   p_u: number;
   p_h_and_u: number;
   p_h_or_u: number;
+  p_h_given_u?: number | null;
   complement_neither_fraction: number;
   complement_label: string;
   slope_violation_count: number;
@@ -1056,6 +1061,8 @@ export interface TouchdownSimulationResult {
   is_flight_certified: boolean;
   created_utc: string;
   result_sha256?: string;
+  stale?: boolean;
+  staleness?: MissionStalenessInfo;
 }
 
 export interface SimulationRunRequestPayload {
@@ -1144,6 +1151,8 @@ export interface MissionComparisonResult {
   runtime_ms: number;
   created_utc: string;
   result_sha256?: string;
+  stale?: boolean;
+  staleness?: MissionStalenessInfo;
 }
 
 export interface MissionComparisonRequestPayload {
@@ -1157,4 +1166,64 @@ export interface MissionComparisonRequestPayload {
   sampling_method?: "monte_carlo" | "sobol";
   seed?: number;
   force_recompute?: boolean;
+}
+
+export interface MissionStalenessInfo {
+  stale: boolean;
+  reasons: string[];
+  result_revision_id?: string;
+  active_revision_id?: string;
+  result_hazard_version?: number | null;
+  active_hazard_version?: number;
+}
+
+export interface AdvancedCapabilityEntry {
+  capability_id: string;
+  display_name: string;
+  implementation_status: string;
+  validation_status: string;
+  required_inputs: string[];
+  available_inputs: string[];
+  missing_inputs: string[];
+  supported_operations: string[];
+  scientific_limitations: string[];
+  reason: string;
+  is_operational_for_apollo17: boolean;
+}
+
+export interface MissionCapabilitiesResponse {
+  analysis_id: string;
+  revision_id: string;
+  capabilities: {
+    stage: string;
+    operational_count: number;
+    total_count: number;
+    entries: Record<string, AdvancedCapabilityEntry>;
+    stereo_stack_probe: Record<string, unknown>;
+  };
+  residual_population: Record<string, unknown>;
+  gate_audit: Record<string, unknown>;
+}
+
+export interface HeightClearanceCheckResult {
+  status: string;
+  underbody_clearance_m: number;
+  vertical_clearance_verified: boolean;
+  conservative_2d_preserved: boolean;
+  geometry_or_solar_verified: boolean;
+  terrain_compatible: boolean;
+  checked_count: number;
+  counts: Record<string, number>;
+  scientific_limitations: string[];
+  reason: string;
+  is_synthetic: boolean;
+}
+
+export interface MissionReportBundle {
+  analysis_id: string;
+  report_json: {
+    provenance: Record<string, unknown>;
+    [k: string]: unknown;
+  };
+  report_markdown: string;
 }

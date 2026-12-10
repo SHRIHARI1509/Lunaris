@@ -2591,6 +2591,255 @@
         }
       }
     },
+    "/v1/analyses/{analysis_id}/mission-capabilities": {
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Get Mission Capabilities",
+        "operationId": "get_mission_capabilities_v1_analyses__analysis_id__mission_capabilities_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Mission Capabilities V1 Analyses  Analysis Id  Mission Capabilities Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/mission-height-check": {
+      "post": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Run Height Aware Clearance Check",
+        "operationId": "run_height_aware_clearance_check_v1_analyses__analysis_id__mission_height_check_post",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeightClearanceCheckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Run Height Aware Clearance Check V1 Analyses  Analysis Id  Mission Height Check Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/scenarios/{scenario_id}/duplicate": {
+      "post": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Duplicate Mission Scenario",
+        "operationId": "duplicate_mission_scenario_v1_analyses__analysis_id__scenarios__scenario_id__duplicate_post",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          },
+          {
+            "name": "scenario_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scenario Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenarioDuplicateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Duplicate Mission Scenario V1 Analyses  Analysis Id  Scenarios  Scenario Id  Duplicate Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/mission-overview": {
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Get Unified Mission Overview",
+        "operationId": "get_unified_mission_overview_v1_analyses__analysis_id__mission_overview_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Unified Mission Overview V1 Analyses  Analysis Id  Mission Overview Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analyses/{analysis_id}/mission-report": {
+      "get": {
+        "tags": [
+          "Missions & Evidence"
+        ],
+        "summary": "Get Mission Decision Report",
+        "operationId": "get_mission_decision_report_v1_analyses__analysis_id__mission_report_get",
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Mission Decision Report V1 Analyses  Analysis Id  Mission Report Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/analyses/{analysis_id}/revisions": {
       "get": {
         "tags": [
@@ -4944,6 +5193,11 @@
             "type": "boolean",
             "title": "Include Visualizations",
             "default": true
+          },
+          "include_mission_intelligence": {
+            "type": "boolean",
+            "title": "Include Mission Intelligence",
+            "default": true
           }
         },
         "additionalProperties": false,
@@ -5341,6 +5595,24 @@
         ],
         "title": "HealthResponse"
       },
+      "HeightClearanceCheckRequest": {
+        "properties": {
+          "underbody_clearance_m": {
+            "type": "number",
+            "maximum": 20.0,
+            "exclusiveMinimum": 0.05,
+            "title": "Underbody Clearance M",
+            "default": 1.5
+          },
+          "use_synthetic_fixture": {
+            "type": "boolean",
+            "title": "Use Synthetic Fixture",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "HeightClearanceCheckRequest"
+      },
       "JobCancelResponse": {
         "properties": {
           "job_id": {
@@ -5586,7 +5858,7 @@
             "maximum": 20.0,
             "minimum": 0.5,
             "title": "Position Step M",
-            "default": 2.0
+            "default": 1.0
           },
           "orientation_step_deg": {
             "type": "number",
@@ -6792,6 +7064,99 @@
           "destination"
         ],
         "title": "RoverRouteRequest"
+      },
+      "ScenarioDuplicateRequest": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "custom_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpacecraftProfileInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TouchdownDistributionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "search_settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LandingSearchSettingsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "screening_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "strict_scientific",
+                  "exploratory_mapped_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screening Mode"
+          },
+          "stage_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "screening",
+                  "finalist",
+                  "two_stage"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Mode"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Notes",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "title": "ScenarioDuplicateRequest"
       },
       "SimulationRunRequest": {
         "properties": {

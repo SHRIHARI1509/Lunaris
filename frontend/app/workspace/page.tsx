@@ -73,8 +73,12 @@ import {
   useJobStatusQuery,
   useLayersQuery,
   useLandingResultsQuery,
+  useDuplicateScenarioMutation,
+  useHeightClearanceMutation,
   useMissionAssessMutation,
+  useMissionCapabilitiesQuery,
   useMissionProfilesQuery,
+  useMissionReportMutation,
   useModelDetailQuery,
   useModelsQuery,
   useOptimizeLandingMutation,
@@ -314,6 +318,7 @@ function WorkspaceInner() {
   const simulationResultsQuery = useSimulationResultsQuery(activeAnalysisId, isCompleted);
   const scenariosQuery = useScenariosQuery(activeAnalysisId, isCompleted);
   const comparisonResultsQuery = useComparisonResultsQuery(activeAnalysisId, isCompleted);
+  const missionCapabilitiesQuery = useMissionCapabilitiesQuery(activeAnalysisId, isCompleted);
   const jobStatusQuery = useJobStatusQuery(activeJobId, Boolean(activeJobId));
   const isJobTerminal = ["COMPLETED", "SUCCEEDED", "FAILED", "CANCELLED"].includes(
     jobStatusQuery.data?.status ?? ""
@@ -335,6 +340,7 @@ function WorkspaceInner() {
       void simulationResultsQuery.refetch();
       void scenariosQuery.refetch();
       void comparisonResultsQuery.refetch();
+      void missionCapabilitiesQuery.refetch();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobStatusQuery.data?.status, jobStatusQuery.data?.updated_utc]);
@@ -359,7 +365,10 @@ function WorkspaceInner() {
   const planRoverMut = usePlanRoverMutation(activeAnalysisId);
   const simulateMut = useSimulateTouchdownMutation(activeAnalysisId);
   const createScenarioMut = useCreateScenarioMutation(activeAnalysisId);
+  const duplicateScenarioMut = useDuplicateScenarioMutation(activeAnalysisId);
   const compareMut = useCompareScenariosMutation(activeAnalysisId);
+  const heightCheckMut = useHeightClearanceMutation(activeAnalysisId);
+  const missionReportMut = useMissionReportMutation(activeAnalysisId);
   const pointInspectMut = usePointInspectMutation(activeAnalysisId);
   const cancelJobMut = useCancelJobMutation();
   const submitReviewMut = useSubmitReviewMutation(activeAnalysisId);
@@ -1646,6 +1655,9 @@ function WorkspaceInner() {
                           : createScenarioMut.error?.message)
                   }
                   onCreateScenario={(payload) => createScenarioMut.mutate(payload)}
+                  onDuplicateScenario={(scenarioId, label) =>
+                    duplicateScenarioMut.mutate({ scenarioId, label })
+                  }
                   onRunComparison={(payload) =>
                     compareMut.mutate(payload, {
                       onSuccess: (res) => {
@@ -1653,6 +1665,20 @@ function WorkspaceInner() {
                       },
                     })
                   }
+                  missionCapabilities={missionCapabilitiesQuery.data ?? null}
+                  heightCheckResult={heightCheckMut.data ?? null}
+                  isCheckingHeight={heightCheckMut.isPending}
+                  heightError={
+                    heightCheckMut.error instanceof LunarisApiError
+                      ? heightCheckMut.error.detail
+                      : heightCheckMut.error?.message
+                  }
+                  onCheckHeightClearance={(underbody_clearance_m, use_synthetic_fixture) =>
+                    heightCheckMut.mutate({ underbody_clearance_m, use_synthetic_fixture })
+                  }
+                  missionReport={missionReportMut.data ?? null}
+                  isFetchingReport={missionReportMut.isPending}
+                  onFetchMissionReport={() => missionReportMut.mutate()}
                   theme={theme}
                 />
               )}

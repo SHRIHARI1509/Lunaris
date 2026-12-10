@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { AdvancedCapabilitiesCard } from "@/components/mission/AdvancedCapabilitiesCard";
 import { MissionNavigatorPanel } from "@/components/mission/MissionNavigatorPanel";
 import { MissionComparePanel } from "@/components/mission/MissionComparePanel";
 import { SimulationPanel } from "@/components/mission/SimulationPanel";
@@ -484,5 +485,79 @@ describe("Stage 06 LUNARIS Navigator Components", () => {
     expect(screen.getByText("ABSTAINED", { exact: true })).toBeTruthy();
     expect(screen.getByText(/never scored as 0%/i)).toBeTruthy();
     expect(screen.getByText(/METHOD_ABSTAINED_NO_CANDIDATES/i)).toBeTruthy();
+  });
+
+  it("renders Stage 06F capability matrix honestly & triggers synthetic/real height check", () => {
+    const onCheckHeight = vi.fn();
+    render(
+      <AdvancedCapabilitiesCard
+        analysisId="an_demo"
+        capabilitiesData={{
+          analysis_id: "an_demo",
+          revision_id: "rev_0000_ai_baseline",
+          capabilities: {
+            stage: "06F-06G",
+            operational_count: 0,
+            total_count: 2,
+            stereo_stack_probe: { ready: false },
+            entries: {
+              stereo_reconstruction: {
+                capability_id: "stereo_reconstruction",
+                display_name: "Calibrated Stereo DEM Reconstruction (ASP / ISIS)",
+                implementation_status: "IMPLEMENTED_CAPABILITY_AND_CONTRACTS",
+                validation_status: "UNSUPPORTED_PREREQUISITES",
+                required_inputs: ["NASA ASP"],
+                available_inputs: [],
+                missing_inputs: ["NASA Ames Stereo Pipeline (`stereo` CLI)"],
+                supported_operations: ["dependency_probe"],
+                scientific_limitations: [],
+                reason: "ASP / ISIS / SPICE stereo processing stack unavailable on Windows local host.",
+                is_operational_for_apollo17: false,
+              },
+              height_aware_clearance: {
+                capability_id: "height_aware_clearance",
+                display_name: "Height-Aware Underbody Clearance",
+                implementation_status: "IMPLEMENTED_STAGE06F",
+                validation_status: "MISSING_REQUIRED_DATA",
+                required_inputs: ["height_m != null"],
+                available_inputs: [],
+                missing_inputs: ["Validated individual boulder height estimates (`height_m = null`)"],
+                supported_operations: ["HEIGHT_EVIDENCE_UNAVAILABLE abstention"],
+                scientific_limitations: [],
+                reason: "HEIGHT_EVIDENCE_UNAVAILABLE: individual boulder heights are null.",
+                is_operational_for_apollo17: false,
+              },
+            },
+          },
+          residual_population: {},
+          gate_audit: {},
+        }}
+        heightCheckResult={{
+          status: "HEIGHT_UNCERTAINTY_OVERLAP",
+          underbody_clearance_m: 1.5,
+          vertical_clearance_verified: false,
+          conservative_2d_preserved: true,
+          geometry_or_solar_verified: true,
+          terrain_compatible: true,
+          checked_count: 2,
+          counts: { uncertainty_overlap: 1 },
+          scientific_limitations: [],
+          reason: "Synthetic test fixture overlap.",
+          is_synthetic: true,
+        }}
+        isCheckingHeight={false}
+        onCheckHeightClearance={onCheckHeight}
+        missionReport={null}
+        isFetchingReport={false}
+        onFetchMissionReport={vi.fn()}
+        comparisonResult={null}
+        simulationResult={null}
+      />
+    );
+    expect(screen.getByText(/0\/2 real capabilities active/i)).toBeTruthy();
+    expect(screen.getByText(/ASP \/ ISIS \/ SPICE stereo processing stack unavailable/i)).toBeTruthy();
+    expect(screen.getByText(/SYNTHETIC NON-LUNAR/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Check Real Data/i }));
+    expect(onCheckHeight).toHaveBeenCalledWith(1.5, false);
   });
 });

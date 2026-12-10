@@ -23,16 +23,20 @@ import {
   YAxis,
 } from "recharts";
 import { MissionCompatibilityPanel } from "@/components/scientific/MissionCompatibilityPanel";
+import { AdvancedCapabilitiesCard } from "@/components/mission/AdvancedCapabilitiesCard";
 import { MissionComparePanel } from "@/components/mission/MissionComparePanel";
 import { SimulationPanel } from "@/components/mission/SimulationPanel";
 import { AvailabilityBadge, Button, ErrorBanner, MetricRow, PanelCard, SectionHeader } from "@/components/ui/Primitives";
 import type {
   BuiltinMissionProfile,
+  HeightClearanceCheckResult,
   LandingCandidateRecord,
   LandingOptimizationResult,
   LandingOptimizeRequestPayload,
+  MissionCapabilitiesResponse,
   MissionComparisonRequestPayload,
   MissionComparisonResult,
+  MissionReportBundle,
   MissionRequirementsInput,
   MissionScenarioCreatePayload,
   MissionScenarioRecord,
@@ -92,7 +96,16 @@ export function MissionNavigatorPanel({
   isSubmittingComparison,
   comparisonError,
   onCreateScenario,
+  onDuplicateScenario,
   onRunComparison,
+  missionCapabilities,
+  heightCheckResult,
+  isCheckingHeight,
+  heightError,
+  onCheckHeightClearance,
+  missionReport,
+  isFetchingReport,
+  onFetchMissionReport,
   theme,
 }: {
   analysisId: string | null;
@@ -143,7 +156,16 @@ export function MissionNavigatorPanel({
   isSubmittingComparison?: boolean;
   comparisonError?: string | null;
   onCreateScenario?: (payload: MissionScenarioCreatePayload) => void;
+  onDuplicateScenario?: (scenarioId: string, label: string) => void;
   onRunComparison?: (payload: MissionComparisonRequestPayload) => void;
+  missionCapabilities?: MissionCapabilitiesResponse | null;
+  heightCheckResult?: HeightClearanceCheckResult | null;
+  isCheckingHeight?: boolean;
+  heightError?: string | null;
+  onCheckHeightClearance?: (underbodyM: number, useSyntheticFixture: boolean) => void;
+  missionReport?: MissionReportBundle | null;
+  isFetchingReport?: boolean;
+  onFetchMissionReport?: () => void;
   theme: "dark" | "light";
 }) {
   const landerProfiles = useMemo(() => profiles.filter((p) => p.mission_kind === "lander"), [profiles]);
@@ -488,6 +510,12 @@ export function MissionNavigatorPanel({
                   action={<AvailabilityBadge status={landingResult.outcome_status} />}
                 />
                 <div className="space-y-2 p-3 text-xs">
+                  {landingResult.stale && (
+                    <div className="rounded border border-[#E9C46A]/60 bg-[#E9C46A]/15 p-2 text-[10px] text-[#E9C46A]">
+                      <AlertTriangle className="mr-1 inline h-3 w-3" />
+                      <strong>STALE RESULT ({landingResult.revision_id}):</strong> Revision or hazard thresholds changed since this landing run. Recompute above for current outputs.
+                    </div>
+                  )}
                   {landingResult.candidates.length === 0 && (
                     <div className="rounded border border-[var(--hazard-caution)]/40 bg-[var(--hazard-caution)]/10 p-2 text-[11px] text-[var(--status-amber-text)]">
                       <div className="flex items-center gap-1.5 font-semibold">
@@ -776,6 +804,12 @@ export function MissionNavigatorPanel({
                 action={<AvailabilityBadge status={roverResult.status} />}
               />
               <div className="space-y-2 p-3 text-xs">
+                {roverResult.stale && (
+                  <div className="rounded border border-[#E9C46A]/60 bg-[#E9C46A]/15 p-2 text-[10px] text-[#E9C46A]">
+                    <AlertTriangle className="mr-1 inline h-3 w-3" />
+                    <strong>STALE ROUTE ({roverResult.revision_id}):</strong> Revision or hazard thresholds changed since planning.
+                  </div>
+                )}
                 {!roverResult.feasible && (
                   <div className="rounded border border-[var(--hazard-high)]/40 bg-[var(--hazard-high)]/10 p-2 text-[11px] text-[var(--status-red-text)]">
                     <div className="flex items-center gap-1.5 font-semibold">
@@ -890,10 +924,26 @@ export function MissionNavigatorPanel({
           isSubmittingComparison={Boolean(isSubmittingComparison)}
           error={comparisonError}
           onCreateScenario={(payload) => onCreateScenario?.(payload)}
+          onDuplicateScenario={(sid, lbl) => onDuplicateScenario?.(sid, lbl)}
           onRunComparison={(payload) => onRunComparison?.(payload)}
           theme={theme}
         />
       )}
+
+      {/* Stage 06F & 06G Advanced Capability Discovery, Optional Height Screening, Report & Takeaways */}
+      <AdvancedCapabilitiesCard
+        analysisId={analysisId}
+        capabilitiesData={missionCapabilities ?? null}
+        heightCheckResult={heightCheckResult ?? null}
+        isCheckingHeight={Boolean(isCheckingHeight)}
+        heightError={heightError}
+        onCheckHeightClearance={(m, syn) => onCheckHeightClearance?.(m, syn)}
+        missionReport={missionReport ?? null}
+        isFetchingReport={Boolean(isFetchingReport)}
+        onFetchMissionReport={() => onFetchMissionReport?.()}
+        comparisonResult={comparisonResult ?? null}
+        simulationResult={simulationResult ?? null}
+      />
 
       {/* Preserve existing Quick Mission Compatibility Screen cleanly */}
       <MissionCompatibilityPanel

@@ -476,3 +476,45 @@ export function useCompareScenariosMutation(analysisId: string | null) {
     },
   });
 }
+
+export function useMissionCapabilitiesQuery(analysisId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["mission-capabilities", analysisId],
+    queryFn: ({ signal }) => lunarisApi.getMissionCapabilities(analysisId!, { signal }),
+    enabled: Boolean(analysisId) && enabled,
+  });
+}
+
+export function useHeightClearanceMutation(analysisId: string | null) {
+  return useMutation({
+    mutationFn: (payload: { underbody_clearance_m: number; use_synthetic_fixture: boolean }) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.checkHeightClearance(analysisId, payload);
+    },
+  });
+}
+
+export function useDuplicateScenarioMutation(analysisId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: { scenarioId: string; label: string; notes?: string }) => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.duplicateScenario(analysisId, params.scenarioId, {
+        label: params.label,
+        notes: params.notes,
+      });
+    },
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["mission-scenarios", res.analysis_id] });
+    },
+  });
+}
+
+export function useMissionReportMutation(analysisId: string | null) {
+  return useMutation({
+    mutationFn: () => {
+      if (!analysisId) throw new Error("No active analysis selected.");
+      return lunarisApi.getMissionReport(analysisId);
+    },
+  });
+}

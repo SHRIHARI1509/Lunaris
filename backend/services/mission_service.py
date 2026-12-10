@@ -26,9 +26,24 @@ from science.mission import (
     get_builtin_mission_profile,
     list_builtin_mission_profiles,
 )
-from science.mission.comparison import MissionComparisonEngine, MissionScenarioRecord, build_scenario_record
+from science.mission.comparison import (
+    MissionComparisonEngine,
+    MissionScenarioRecord,
+    build_scenario_record,
+    duplicate_scenario_with_changes,
+)
+from science.mission.advanced import (
+    assess_height_aware_underbody_clearance,
+    audit_g3_to_g6_gates,
+    build_residual_population_exposure_summary,
+    build_unified_mission_explanation,
+    build_unified_mission_provenance,
+    evaluate_mission_staleness,
+)
 from science.mission.evidence import assemble_mission_evidence_from_session
 from science.mission.simulation import TouchdownDistributionSpec, TouchdownSimulationEngine
+from science.reconstruction import discover_advanced_capabilities
+from science.schemas.contracts import make_lunar_feature_collection
 
 
 def resolve_distribution_spec(payload: dict[str, Any]) -> TouchdownDistributionSpec:
@@ -221,7 +236,7 @@ class MissionService:
         resolve_spacecraft_profile(payload)
         s_raw = payload.get("search_settings") or {}
         CandidateSearchConfig(
-            position_step_m=float(s_raw.get("position_step_m", 2.0)),
+            position_step_m=float(s_raw.get("position_step_m", 1.0)),
             orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
             refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
             refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
@@ -346,16 +361,17 @@ class MissionService:
         }
 
     def list_results(self, analysis_id: str, mission_kind: str, limit: int = 25) -> dict[str, Any]:
-        self._require_completed_analysis(analysis_id)
+        row = self._require_completed_analysis(analysis_id)
+        cur_rev = str(row.get("active_revision_id") or "")
+        cur_hver = int(row.get("hazard_version") or 1)
         rows = self._missions.list_for_analysis(analysis_id, mission_kind=mission_kind, limit=limit)
         latest_payload = None
         if rows:
             latest_payload = self.get_result_payload(analysis_id, rows[0]["result_id"], expected_kind=mission_kind)
-        return {
-            "analysis_id": analysis_id,
-            "mission_kind": mission_kind,
-            "count": len(rows),
-            "results": [
+        formatted = []
+        for r in rows:
+            st_info = evaluate_mission_staleness(r, current_revision_id=cur_rev, current_hazard_version=cur_hver)
+            formatted.append(
                 {
                     "result_id": r["result_id"],
                     "analysis_id": r["analysis_id"],
@@ -368,10 +384,18 @@ class MissionService:
                     "job_id": r["job_id"],
                     "summary": r["summary"],
                     "result_sha256": r["result_sha256"],
+                    "stale": st_info["stale"],
+                    "staleness": st_info,
                     "created_utc": r["created_utc"],
                 }
-                for r in rows
-            ],
+            )
+        return {
+            "analysis_id": analysis_id,
+            "mission_kind": mission_kind,
+            "active_revision_id": cur_rev,
+            "active_hazard_version": cur_hver,
+            "count": len(rows),
+            "results": formatted,
             "latest": latest_payload,
         }
 
@@ -382,6 +406,7 @@ class MissionService:
         *,
         expected_kind: str | None = None,
     ) -> dict[str, Any]:
+        arow = self._require_completed_analysis(analysis_id)
         row = self._missions.get(analysis_id, result_id)
         if row is None or (expected_kind and row["mission_kind"] != expected_kind):
             raise HTTPException(status_code=404, detail=f"Unknown mission result_id: {result_id}")
@@ -391,8 +416,15 @@ class MissionService:
         if hashlib.sha256(data).hexdigest() != row["result_sha256"]:
             raise HTTPException(status_code=500, detail="Stored mission result failed SHA-256 integrity verification.")
         payload = json.loads(data.decode("utf-8"))
+        st_info = evaluate_mission_staleness(
+            row,
+            current_revision_id=str(arow.get("active_revision_id") or ""),
+            current_hazard_version=int(arow.get("hazard_version") or 1),
+        )
         payload["result_sha256"] = row["result_sha256"]
         payload["job_id"] = row["job_id"]
+        payload["stale"] = st_info["stale"]
+        payload["staleness"] = st_info
         return payload
 
     def submit_simulation_job(self, analysis_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -408,7 +440,7 @@ class MissionService:
                 )
         s_raw = payload.get("search_settings") or {}
         CandidateSearchConfig(
-            position_step_m=float(s_raw.get("position_step_m", 2.0)),
+            position_step_m=float(s_raw.get("position_step_m", 1.0)),
             orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
             refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
             refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
@@ -436,7 +468,7 @@ class MissionService:
         dist = resolve_distribution_spec(payload)
         s_raw = payload.get("search_settings") or {}
         srch = CandidateSearchConfig(
-            position_step_m=float(s_raw.get("position_step_m", 2.0)),
+            position_step_m=float(s_raw.get("position_step_m", 1.0)),
             orientation_step_deg=float(s_raw.get("orientation_step_deg", 15.0)),
             refinement_position_step_m=float(s_raw.get("refinement_position_step_m", 0.5)),
             refinement_orientation_step_deg=float(s_raw.get("refinement_orientation_step_deg", 5.0)),
@@ -575,18 +607,27 @@ class MissionService:
         return {"result_id": rid, "artifact_id": art["artifact_id"], "result_sha256": digest, "summary": summary}
 
     def list_sim_or_cmp_results(self, analysis_id: str, result_kind: str, limit: int = 25) -> dict[str, Any]:
-        self._require_completed_analysis(analysis_id)
+        arow = self._require_completed_analysis(analysis_id)
+        cur_rev = str(arow.get("active_revision_id") or "")
+        cur_hver = int(arow.get("hazard_version") or 1)
         rows = self._missions.list_sim_results(analysis_id, result_kind=result_kind, limit=limit)
         latest = self.get_sim_or_cmp_payload(analysis_id, rows[0]["result_id"], expected_kind=result_kind) if rows else None
+        enriched_rows = []
+        for r in rows:
+            st_info = evaluate_mission_staleness(r, current_revision_id=cur_rev, current_hazard_version=cur_hver)
+            enriched_rows.append({**r, "stale": st_info["stale"], "staleness": st_info})
         return {
             "analysis_id": analysis_id,
             "result_kind": result_kind,
+            "active_revision_id": cur_rev,
+            "active_hazard_version": cur_hver,
             "count": len(rows),
-            "results": rows,
+            "results": enriched_rows,
             "latest": latest,
         }
 
     def get_sim_or_cmp_payload(self, analysis_id: str, result_id: str, *, expected_kind: str | None = None) -> dict[str, Any]:
+        arow = self._require_completed_analysis(analysis_id)
         row = self._missions.get_sim_result(analysis_id, result_id)
         if row is None or (expected_kind and row["result_kind"] != expected_kind):
             raise HTTPException(status_code=404, detail=f"Unknown {expected_kind or 'mission'} result_id: {result_id}")
@@ -596,6 +637,365 @@ class MissionService:
         if hashlib.sha256(data).hexdigest() != row["result_sha256"]:
             raise HTTPException(status_code=500, detail="Stored simulation/comparison failed SHA-256 verification.")
         payload = json.loads(data.decode("utf-8"))
+        st_info = evaluate_mission_staleness(
+            row,
+            current_revision_id=str(arow.get("active_revision_id") or ""),
+            current_hazard_version=int(arow.get("hazard_version") or 1),
+        )
         payload["result_sha256"] = row["result_sha256"]
         payload["job_id"] = row["job_id"]
+        payload["stale"] = st_info["stale"]
+        payload["staleness"] = st_info
         return payload
+
+    # ---------------- Stage 06F & 06G: Capabilities, Height Clearance, Scenario Duplicate, Reports & Exports ----------------
+
+    def get_advanced_capabilities(self, analysis_id: str) -> dict[str, Any]:
+        self._require_completed_analysis(analysis_id)
+        session = self._science.ensure_session_loaded(analysis_id)
+        recs = session.revision_history.active_revision.active_records
+        heights_avail = any(r.height_m is not None for r in recs) and len(recs) > 0
+        solar_avail = bool(
+            session.photometry_summary
+            and (session.photometry_summary.get("provenance") or {}).get("solar_geometry", {}).get("available")
+        )
+        pop_val_status = None
+        if session.population_summary and session.population_summary.get("schema_record"):
+            pop_val_status = session.population_summary["schema_record"].get("validation_status")
+
+        caps = discover_advanced_capabilities(
+            solar_geometry_available=solar_avail,
+            individual_heights_available=heights_avail,
+            height_uncertainty_available=heights_avail,
+            repeated_observations_available=False,
+            repeated_observations_count=0,
+            multi_illumination_fused=False,
+            stereo_observations_available=False,
+            population_validation_status=pop_val_status,
+            dem_available=session.dem is not None,
+        )
+        res_pop = build_residual_population_exposure_summary(session.population_summary)
+        gate_audit = audit_g3_to_g6_gates(
+            g1_passed=False,
+            g2_passed=False,
+            independent_held_out_terrain_evaluated=False,
+            stereo_available=bool(caps["stereo_stack_probe"].get("ready")),
+            multi_illum_real_validated=False,
+        )
+        return {
+            "analysis_id": analysis_id,
+            "revision_id": session.revision_history.active_revision.revision_id,
+            "capabilities": caps,
+            "residual_population": res_pop,
+            "gate_audit": gate_audit,
+        }
+
+    def check_height_aware_clearance(
+        self,
+        analysis_id: str,
+        *,
+        underbody_clearance_m: float = 1.5,
+        use_synthetic_fixture: bool = False,
+    ) -> dict[str, Any]:
+        self._require_completed_analysis(analysis_id)
+        session = self._science.ensure_session_loaded(analysis_id)
+        if use_synthetic_fixture:
+            synth_boulders = [
+                {"boulder_id": "synth_b1", "height_m": 0.45, "height_lower_m": 0.35, "height_upper_m": 0.55},
+                {"boulder_id": "synth_b2", "height_m": 1.35, "height_lower_m": 1.10, "height_upper_m": 1.65},
+            ]
+            out = assess_height_aware_underbody_clearance(
+                synth_boulders,
+                underbody_clearance_m=underbody_clearance_m,
+                geometry_verified=True,
+                terrain_available=True,
+                vertical_reference_compatible=True,
+                is_synthetic=True,
+            )
+            return out.to_dict()
+
+        recs = [
+            {
+                "boulder_id": r.boulder_id,
+                "height_m": r.height_m,
+                "height_lower_m": getattr(r, "height_lower_m", None),
+                "height_upper_m": getattr(r, "height_upper_m", None),
+            }
+            for r in session.revision_history.active_revision.active_records
+        ]
+        solar_avail = bool(
+            session.photometry_summary
+            and (session.photometry_summary.get("provenance") or {}).get("solar_geometry", {}).get("available")
+        )
+        out = assess_height_aware_underbody_clearance(
+            recs,
+            underbody_clearance_m=underbody_clearance_m,
+            geometry_verified=solar_avail and any(r["height_m"] is not None for r in recs),
+            terrain_available=session.dem is not None,
+            vertical_reference_compatible=session.dem is not None,
+            is_synthetic=False,
+        )
+        return out.to_dict()
+
+    def duplicate_scenario(self, analysis_id: str, scenario_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        row = self._require_completed_analysis(analysis_id)
+        sd = self._missions.get_scenario(analysis_id, scenario_id)
+        if sd is None:
+            raise HTTPException(status_code=404, detail=f"Unknown scenario_id '{scenario_id}' for analysis.")
+        from science.mission.candidate_generation import build_candidate_search_config
+
+        parent_rec = MissionScenarioRecord(
+            scenario_id=sd["scenario_id"],
+            label=sd["label"],
+            dataset_id=sd.get("dataset_id"),
+            analysis_id=sd.get("analysis_id"),
+            revision_id=sd["revision_id"],
+            checkpoint_sha256=sd.get("checkpoint_sha256"),
+            inference_profile=sd["inference_profile"],
+            hazard_version=int(sd["hazard_version"]),
+            evidence_digest=sd["evidence_digest"],
+            profile=sd["profile"],
+            distribution=sd["distribution"],
+            search_settings=sd["search_settings"],
+            screening_mode=sd["screening_mode"],
+            stage_mode=sd["stage_mode"],
+            scenario_digest=sd["scenario_digest"],
+            parent_scenario_id=sd.get("parent_scenario_id"),
+            notes=sd.get("notes", ""),
+            scientific_limitations=tuple(sd.get("scientific_limitations", [])),
+            created_utc=sd.get("created_utc", ""),
+        )
+        prof = resolve_spacecraft_profile(payload) if (payload.get("custom_profile") or payload.get("profile_id")) else resolve_spacecraft_profile({"custom_profile": sd["profile"]})
+        dist = resolve_distribution_spec(payload) if payload.get("distribution") else resolve_distribution_spec({"distribution": sd["distribution"]})
+        srch = build_candidate_search_config(payload.get("search_settings") or sd["search_settings"])
+
+        session = self._science.ensure_session_loaded(analysis_id)
+        ev = assemble_mission_evidence_from_session(session, min_hazardous_obstacle_m=prof.min_hazardous_obstacle_m)
+        dup = duplicate_scenario_with_changes(
+            parent_rec,
+            label=str(payload["label"]),
+            evidence=ev,
+            profile=prof,
+            distribution=dist,
+            search_cfg=srch,
+            screening_mode=payload.get("screening_mode"),
+            stage_mode=payload.get("stage_mode"),
+            notes=str(payload.get("notes", "")),
+        )
+        dup_d = dup.to_dict()
+        dup_d["project_id"] = str(row.get("project_id") or "proj_local_demo")
+        dup_d["owner_user_id"] = str(row.get("owner_user_id") or "local_demo")
+        self._missions.save_scenario(dup_d)
+        return dup_d
+
+    def get_mission_overview(self, analysis_id: str) -> dict[str, Any]:
+        arow = self._require_completed_analysis(analysis_id)
+        adv = self.get_advanced_capabilities(analysis_id)
+        landing = self.list_results(analysis_id, "LANDING", limit=5)
+        rover = self.list_results(analysis_id, "ROVER", limit=5)
+        sims = self.list_sim_or_cmp_results(analysis_id, "SIMULATION", limit=5)
+        cmps = self.list_sim_or_cmp_results(analysis_id, "COMPARISON", limit=5)
+        scens = self.list_scenarios(analysis_id, limit=25)
+        latest_ref = sims["latest"] or landing["latest"] or rover["latest"]
+        explanation = (
+            build_unified_mission_explanation(
+                result_kind="SIMULATION" if sims["latest"] else ("LANDING" if landing["latest"] else "ROVER"),
+                mission_payload=latest_ref,
+                capabilities=adv["capabilities"],
+                staleness=latest_ref.get("staleness"),
+            )
+            if latest_ref
+            else None
+        )
+        return {
+            "analysis_id": analysis_id,
+            "active_revision_id": arow.get("active_revision_id"),
+            "active_hazard_version": int(arow.get("hazard_version") or 1),
+            "landing": landing,
+            "rover": rover,
+            "simulations": sims,
+            "comparisons": cmps,
+            "scenarios": scens,
+            "advanced_capabilities": adv["capabilities"],
+            "residual_population": adv["residual_population"],
+            "gate_audit": adv["gate_audit"],
+            "unified_explanation": explanation,
+        }
+
+    def build_mission_report_bundle(self, analysis_id: str) -> dict[str, Any]:
+        arow = self._require_completed_analysis(analysis_id)
+        ov = self.get_mission_overview(analysis_id)
+        session = self._science.ensure_session_loaded(analysis_id)
+        manifest = session.manifest
+        prov = build_unified_mission_provenance(
+            dataset_id=str(arow.get("dataset_id") or manifest["source"].get("image_id") or ""),
+            dataset_hash=manifest["source"].get("source_sha256"),
+            analysis_id=analysis_id,
+            model_id=manifest["model"]["model_id"],
+            checkpoint_sha256=manifest["model"]["checkpoint_sha256"],
+            inference_profile=manifest["inference"]["profile_id"],
+            revision_id=str(ov["active_revision_id"]),
+            hazard_version=int(ov["active_hazard_version"]),
+            evidence_digest=str(session.revision_history.active_revision.catalogue_digest),
+            terrain_gsd_m=(session.dem.nominal_gsd_m_per_px if session.dem else None),
+            scientific_limitations=[
+                "Conditional decision-support artifact ONLY; NOT flight certification or safe-landing guarantee.",
+                "G1-G7 remain NOT_PASSED; individual boulder heights unavailable (null).",
+            ],
+        )
+        l_latest = (ov["landing"] or {}).get("latest")
+        s_latest = (ov["simulations"] or {}).get("latest")
+        r_latest = (ov["rover"] or {}).get("latest")
+        c_latest = (ov["comparisons"] or {}).get("latest")
+        caps_entries = ov["advanced_capabilities"]["entries"]
+
+        md_lines = [
+            "# LUNARIS V3.1 — Conditional Mission Intelligence Decision-Support Report",
+            "",
+            "> **CRITICAL DISCLOSURE:** Ground-based conditional decision-support output ONLY. NOT flight-certified (`is_flight_certified: false`).",
+            "",
+            f"- **Analysis ID:** `{analysis_id}`",
+            f"- **Dataset:** `{prov['dataset_id']}` | **Active Revision:** `{prov['revision_id']}` (`h{prov['hazard_version']}`)",
+            f"- **Detector:** `{prov['model_id']}` (`{prov['checkpoint_sha256']}`) | Profile: `{prov['inference_profile']}`",
+            f"- **Scientific Gates G1-G7:** `NOT_PASSED`",
+            "",
+            "## 1. Deterministic Landing Screening",
+            f"- Outcome: `{(l_latest or {}).get('outcome_status', 'NOT_EXECUTED')}`"
+            + (f" (stale: `{l_latest.get('stale')}`)" if l_latest else ""),
+            "",
+            "## 2. Conditional Touchdown Simulation",
+            f"- Outcome: `{(s_latest or {}).get('outcome_status', 'NOT_EXECUTED')}`"
+            + (
+                f" | Method: `{s_latest.get('distribution', {}).get('sampling_method')}` | "
+                f"N=`{s_latest.get('finalist_sample_count')}` | Stale: `{s_latest.get('stale')}`"
+                if s_latest
+                else ""
+            ),
+            "",
+            "## 3. Rover Navigation (Pathfinder)",
+            f"- Status: `{(r_latest or {}).get('status', 'NOT_EXECUTED')}`"
+            + (f" | Length: `{r_latest.get('route_length_m')} m`" if r_latest and r_latest.get("route_length_m") is not None else ""),
+            "",
+            "## 4. Comparative Baseline / Scenario Audit",
+            f"- Latest Comparison: `{(c_latest or {}).get('comparison_kind', 'NOT_EXECUTED')}`",
+            "",
+            "## 5. Stage 06F Advanced Capabilities Status",
+        ]
+        for k, v in caps_entries.items():
+            md_lines.append(f"- **{v['display_name']} (`{k}`):** `{v['validation_status']}` — {v['reason']}")
+
+        report_json = {
+            "report_type": "LUNARIS_CONDITIONAL_MISSION_REPORT",
+            "is_flight_certified": False,
+            "scientific_gates_passed": False,
+            "provenance": prov,
+            "landing_summary": (l_latest or {}).get("outcome_status") if l_latest else None,
+            "landing_latest": l_latest,
+            "simulation_latest": s_latest,
+            "rover_latest": r_latest,
+            "comparison_latest": c_latest,
+            "advanced_capabilities": ov["advanced_capabilities"],
+            "residual_population": ov["residual_population"],
+            "gate_audit": ov["gate_audit"],
+        }
+        return {
+            "analysis_id": analysis_id,
+            "report_json": report_json,
+            "report_markdown": "\n".join(md_lines) + "\n",
+        }
+
+    def build_mission_export_files(self, analysis_id: str) -> dict[str, Any]:
+        """Assemble Lunar-CRS mission export artifacts for inclusion inside `LUNARIS_ANALYSIS.zip` (Task 19)."""
+        session = self._science.ensure_session_loaded(analysis_id)
+        report_bundle = self.build_mission_report_bundle(analysis_id)
+        rj = report_bundle["report_json"]
+        crs_info = session.source_raster.crs.to_metadata_dict() if session.source_raster.crs else {"crs_id": "image_local", "radius_m": 1_737_400.0}
+        coord_mode = session.source_raster.coordinate_system_mode
+        prov = rj["provenance"]
+
+        def _lunar_fc_from_candidates(cands: list[dict[str, Any]]) -> dict[str, Any]:
+            feats = []
+            for c in cands:
+                coords_ll = c.get("body_polygon_lunar_lon_lat_deg") or []
+                if len(coords_ll) >= 3:
+                    ring = [list(pt) for pt in coords_ll]
+                    if ring[0] != ring[-1]:
+                        ring.append(ring[0])
+                    geom: dict[str, Any] | None = {"type": "Polygon", "coordinates": [ring]}
+                else:
+                    geom = None
+                feats.append(
+                    {
+                        "type": "Feature",
+                        "id": c.get("candidate_id"),
+                        "geometry": geom,
+                        "properties": {
+                            "rank": c.get("rank") or c.get("risk_rank"),
+                            "x_m": c.get("x_m"),
+                            "y_m": c.get("y_m"),
+                            "theta_deg": c.get("theta_deg"),
+                            "screening_classification": c.get("screening_classification"),
+                            "foot_polygons_lunar_lon_lat_deg": c.get("foot_polygons_lunar_lon_lat_deg"),
+                            "buffered_polygon_lunar_lon_lat_deg": c.get("buffered_polygon_lunar_lon_lat_deg"),
+                            "nominal_clearance_m": (c.get("nominal_evaluation") or {}).get("nominal_clearance_m")
+                            or c.get("nominal_clearance_m"),
+                        },
+                    }
+                )
+            return make_lunar_feature_collection(
+                features=feats,
+                crs_info=crs_info,
+                provenance=prov,
+                coordinate_system_mode=coord_mode,
+            )
+
+        l_lat = rj.get("landing_latest")
+        l_cands = []
+        if l_lat:
+            l_cands = list(l_lat.get("candidates") or []) + list(l_lat.get("exploratory_candidates") or [])
+
+        r_lat = rj.get("rover_latest")
+        r_feats = []
+        if r_lat and r_lat.get("waypoints_lunar_lon_lat_deg"):
+            pts = r_lat["waypoints_lunar_lon_lat_deg"]
+            if len(pts) >= 2:
+                r_feats.append(
+                    {
+                        "type": "Feature",
+                        "id": r_lat.get("result_id"),
+                        "geometry": {"type": "LineString", "coordinates": [list(pt) for pt in pts]},
+                        "properties": {
+                            "status": r_lat.get("status"),
+                            "feasible": r_lat.get("feasible"),
+                            "route_length_m": r_lat.get("route_length_m"),
+                            "min_clearance_m": r_lat.get("min_clearance_m"),
+                            "elevation_profile_m": r_lat.get("elevation_profile_m"),
+                        },
+                    }
+                )
+
+        return {
+            "landing_candidates_lunar.json": {
+                "latest_landing": l_lat,
+                "lunar_feature_collection": _lunar_fc_from_candidates(l_cands),
+            },
+            "rover_routes_lunar.json": {
+                "latest_rover": r_lat,
+                "lunar_feature_collection": make_lunar_feature_collection(
+                    features=r_feats,
+                    crs_info=crs_info,
+                    provenance=prov,
+                    coordinate_system_mode=coord_mode,
+                ),
+            },
+            "touchdown_simulations.json": rj.get("simulation_latest"),
+            "scenario_comparisons.json": rj.get("comparison_latest"),
+            "advanced_capabilities.json": {
+                "advanced_capabilities": rj["advanced_capabilities"],
+                "residual_population": rj["residual_population"],
+                "gate_audit": rj["gate_audit"],
+            },
+            "mission_provenance.json": prov,
+            "mission_report.json": rj,
+            "mission_report.md": report_bundle["report_markdown"],
+        }

@@ -14,11 +14,13 @@ from backend.auth.permissions import require_minimum_role
 from backend.core.security import validate_safe_identifier
 from backend.schemas.analyses_api import MissionAssessResponse, MissionRequirementsInput
 from backend.schemas.mission_api import (
+    HeightClearanceCheckRequest,
     LandingOptimizeRequest,
     MissionComparisonRequest,
     MissionJobAcceptedResponse,
     MissionScenarioCreateRequest,
     RoverRouteRequest,
+    ScenarioDuplicateRequest,
     SimulationRunRequest,
 )
 
@@ -290,3 +292,71 @@ def get_comparison_detail(
     validate_safe_identifier(result_id, label="result_id")
     authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
     return container.mission_service.get_sim_or_cmp_payload(analysis_id, result_id, expected_kind="COMPARISON")
+
+
+# ---------------- Stage 06F & 06G: Advanced Capabilities, Height Check, Scenario Duplicate, Reports ----------------
+
+
+@router.get("/mission-capabilities")
+def get_mission_capabilities(
+    analysis_id: str,
+    actor: dict = Depends(require_read_access),
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    validate_safe_identifier(analysis_id, label="analysis_id")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
+    return container.mission_service.get_advanced_capabilities(analysis_id)
+
+
+@router.post("/mission-height-check")
+def run_height_aware_clearance_check(
+    analysis_id: str,
+    body: HeightClearanceCheckRequest,
+    actor: dict = Depends(require_mutation_access),
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    validate_safe_identifier(analysis_id, label="analysis_id")
+    require_minimum_role(actor, "RESEARCHER", action="check_height_clearance")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="RESEARCHER")
+    return container.mission_service.check_height_aware_clearance(
+        analysis_id,
+        underbody_clearance_m=body.underbody_clearance_m,
+        use_synthetic_fixture=body.use_synthetic_fixture,
+    )
+
+
+@router.post("/scenarios/{scenario_id}/duplicate", status_code=status.HTTP_201_CREATED)
+def duplicate_mission_scenario(
+    analysis_id: str,
+    scenario_id: str,
+    body: ScenarioDuplicateRequest,
+    actor: dict = Depends(require_mutation_access),
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    validate_safe_identifier(analysis_id, label="analysis_id")
+    validate_safe_identifier(scenario_id, label="scenario_id")
+    require_minimum_role(actor, "RESEARCHER", action="duplicate_mission_scenario")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="RESEARCHER")
+    return container.mission_service.duplicate_scenario(analysis_id, scenario_id, body.model_dump())
+
+
+@router.get("/mission-overview")
+def get_unified_mission_overview(
+    analysis_id: str,
+    actor: dict = Depends(require_read_access),
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    validate_safe_identifier(analysis_id, label="analysis_id")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
+    return container.mission_service.get_mission_overview(analysis_id)
+
+
+@router.get("/mission-report")
+def get_mission_decision_report(
+    analysis_id: str,
+    actor: dict = Depends(require_read_access),
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    validate_safe_identifier(analysis_id, label="analysis_id")
+    authorize_analysis_access(analysis_id, actor, container, minimum_role="VIEWER")
+    return container.mission_service.build_mission_report_bundle(analysis_id)
