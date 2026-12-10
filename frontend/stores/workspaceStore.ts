@@ -9,6 +9,7 @@ import type {
 export type GlobeMode = "discovery" | "exploration";
 export type ViewportRenderMode = "globe" | "regional2d" | "terrain3d";
 export type AppTheme = "dark" | "light";
+export type ExperienceLevel = "guided" | "professional" | "presentation";
 export type RightPanelTab = "intelligence" | "evidence" | "hazards" | "mission" | "review" | "jobs";
 export type ReducedMotionPref = "system" | "reduce" | "normal";
 export type CameraCommandKind =
@@ -144,6 +145,9 @@ export interface WorkspaceState {
   theme: AppTheme;
   reducedMotionPref: ReducedMotionPref;
   presentationMode: boolean;
+  experienceLevel: ExperienceLevel;
+  sidebarCompact: boolean;
+  inspectorOpen: boolean;
   commandPaletteOpen: boolean;
   shortcutsModalOpen: boolean;
   guidedDemo: GuidedDemoState;
@@ -215,6 +219,9 @@ export interface WorkspaceState {
   setRoverPickTarget: (target: "start" | "destination" | null) => void;
   setSelectedSimCandidateId: (id: string | null) => void;
   setSelectedSampleIndex: (idx: number | null) => void;
+  setExperienceLevel: (level: ExperienceLevel) => void;
+  toggleSidebarCompact: () => void;
+  setInspectorOpen: (open: boolean) => void;
   resetWorkspacePreferences: () => void;
 }
 
@@ -295,6 +302,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       roverPickTarget: null,
       selectedSimCandidateId: null,
       selectedSampleIndex: null,
+      experienceLevel: "professional",
+      sidebarCompact: false,
+      inspectorOpen: false,
 
       theme: "dark",
       reducedMotionPref: "system",
@@ -495,6 +505,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setRoverPickTarget: (roverPickTarget) => set({ roverPickTarget }),
       setSelectedSimCandidateId: (selectedSimCandidateId) => set({ selectedSimCandidateId, selectedSampleIndex: null }),
       setSelectedSampleIndex: (selectedSampleIndex) => set({ selectedSampleIndex }),
+      setExperienceLevel: (experienceLevel) =>
+        set({
+          experienceLevel,
+          presentationMode: experienceLevel === "presentation",
+          sidebarCompact: experienceLevel === "presentation",
+        }),
+      toggleSidebarCompact: () => set((s) => ({ sidebarCompact: !s.sidebarCompact })),
+      setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
       resetWorkspacePreferences: () =>
         set({
           theme: "dark",
@@ -522,6 +540,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       partialize: (state) => ({
         theme: state.theme,
         reducedMotionPref: state.reducedMotionPref,
+        experienceLevel: state.experienceLevel,
+        sidebarCompact: state.sidebarCompact,
         globeMode: state.globeMode,
         renderView: state.renderView,
         verticalExaggeration: state.verticalExaggeration,
@@ -548,6 +568,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             p.reducedMotionPref === "system"
               ? p.reducedMotionPref
               : current.reducedMotionPref,
+          experienceLevel:
+            p.experienceLevel === "guided" ||
+            p.experienceLevel === "professional" ||
+            p.experienceLevel === "presentation"
+              ? p.experienceLevel
+              : current.experienceLevel,
+          sidebarCompact:
+            typeof p.sidebarCompact === "boolean" ? p.sidebarCompact : current.sidebarCompact,
           globeMode: p.globeMode === "exploration" ? "exploration" : "discovery",
           renderView:
             p.renderView === "regional2d" || p.renderView === "terrain3d" || p.renderView === "globe"

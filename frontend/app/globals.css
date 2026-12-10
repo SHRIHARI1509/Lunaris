@@ -10,20 +10,22 @@
 
 :root,
 html[data-theme="dark"] {
-  --bg-canvas: #080b12;
-  --bg-surface: #101620;
-  --bg-elevated: #161e2b;
-  --border-subtle: #263344;
-  --border-strong: #35475e;
-  --text-primary: #edf2f7;
-  --text-secondary: #93a4b8;
-  --accent-primary: #42d9f5;
-  --accent-secondary: #9275ff;
+  --bg-canvas: #080a0f;
+  --bg-surface: #11151e;
+  --bg-elevated: #1a202c;
+  --bg-glass: rgba(17, 21, 30, 0.8);
+  --border-subtle: rgba(232, 237, 245, 0.08);
+  --border-strong: rgba(232, 237, 245, 0.16);
+  --text-primary: #e8edf5;
+  --text-secondary: #9da8bb;
+  --text-muted: #677489;
+  --accent-primary: #65d9f0;
+  --accent-secondary: #9c8cff;
 
-  --hazard-low: #2a9d8f;
-  --hazard-caution: #e9c46a;
-  --hazard-high: #d62828;
-  --hazard-unknown: #6c757d;
+  --hazard-low: #2eb8a6;
+  --hazard-caution: #e9b949;
+  --hazard-high: #e04f5f;
+  --hazard-unknown: #7a8699;
 
   --status-green-text: #5ad4c4;
   --status-amber-text: #f2d27f;
@@ -33,20 +35,22 @@ html[data-theme="dark"] {
 }
 
 html[data-theme="light"] {
-  --bg-canvas: #f2f5f9;
+  --bg-canvas: #f5f7fa;
   --bg-surface: #ffffff;
-  --bg-elevated: #e8eef6;
-  --border-subtle: #cbd5e1;
-  --border-strong: #94a3b8;
+  --bg-elevated: #edf1f7;
+  --bg-glass: rgba(255, 255, 255, 0.88);
+  --border-subtle: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.18);
   --text-primary: #0f172a;
   --text-secondary: #475569;
+  --text-muted: #64748b;
   --accent-primary: #0284c7;
   --accent-secondary: #6d28d9;
 
-  --hazard-low: #1f8a7d;
-  --hazard-caution: #c68a14;
-  --hazard-high: #c92020;
-  --hazard-unknown: #5c6570;
+  --hazard-low: #0f766e;
+  --hazard-caution: #b45309;
+  --hazard-high: #be123c;
+  --hazard-unknown: #475569;
 
   --status-green-text: #0f6b5e;
   --status-amber-text: #8c5303;
@@ -153,4 +157,11 @@ html[data-reduced-motion="reduce"] *::after {
 
 .presentation-mode .presentation-hud {
   font-size: 12px;
+}
+
+.glass-hud {
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
 }

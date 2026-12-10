@@ -190,3 +190,62 @@ export function MetricRow({
     </div>
   );
 }
+
+export function StatTile({
+  label,
+  value,
+  hint,
+  tone = "default",
+  mono = false,
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint?: string;
+  tone?: "default" | "cyan" | "green" | "amber" | "red";
+  mono?: boolean;
+}) {
+  const toneClass: Record<string, string> = {
+    default: "text-[var(--text-primary)]",
+    cyan: "text-[var(--accent-primary)]",
+    green: "text-[var(--status-green-text)]",
+    amber: "text-[var(--status-amber-text)]",
+    red: "text-[var(--status-red-text)]",
+  };
+  return (
+    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+      <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+        {label}
+      </div>
+      <div
+        className={cn(
+          "mt-1.5 text-2xl font-semibold leading-tight tabular-nums",
+          mono ? "font-mono-tech" : "font-display",
+          toneClass[tone]
+        )}
+      >
+        {value}
+      </div>
+      {hint && <div className="mt-1 text-xs text-[var(--text-muted)]">{hint}</div>}
+    </div>
+  );
+}
+
+export function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/60 px-6 py-10 text-center">
+      <div className="font-display text-sm font-semibold text-[var(--text-primary)]">{title}</div>
+      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
+        {description}
+      </p>
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
