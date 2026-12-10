@@ -3,229 +3,427 @@
 import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { motion } from "motion/react";
 import {
+  Activity,
   ArrowRight,
   Compass,
-  Database,
+  Eye,
+  FlaskConical,
   Globe,
   Layers,
-  Moon,
+  Navigation,
   ShieldAlert,
   Sparkles,
-  Sun,
 } from "lucide-react";
-import { ConnectionAndGateBar } from "@/components/feedback/ConnectionAndGateBar";
-import { Button, PanelCard } from "@/components/ui/Primitives";
-import { useAnalysesQuery, useDatasetsQuery, useHealthQuery, useReadinessQuery } from "@/hooks/useLunarisQueries";
+import { AppShell } from "@/components/shell/AppShell";
+import { Button } from "@/components/ui/Primitives";
+import { useActiveSession } from "@/hooks/useActiveSession";
+import {
+  useDatasetsQuery,
+  useHazardSummaryQuery,
+  useHealthQuery,
+  useReadinessQuery,
+} from "@/hooks/useLunarisQueries";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
-export default function LunarisEntryPage() {
+export default function OverviewPage() {
   const router = useRouter();
-  const { theme, toggleTheme, setActiveDatasetId, setActiveAnalysisId, setGlobeMode } = useWorkspaceStore();
+  const { analyses, activeAnalysis, isLoadingAnalyses } = useActiveSession();
+  const {
+    setActiveDatasetId,
+    setActiveAnalysisId,
+    setRenderView,
+    setGlobeMode,
+    reducedMotionPref,
+    experienceLevel,
+  } = useWorkspaceStore();
+
   const health = useHealthQuery();
   const readiness = useReadinessQuery();
   const datasets = useDatasetsQuery();
-  const analyses = useAnalysesQuery();
 
-  React.useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
-
-  const demoAnalysis =
-    analyses.data?.find((a) => a.dataset_id === "apollo17" && a.is_demonstration) ??
-    analyses.data?.find((a) => a.dataset_id === "apollo17") ??
+  const apolloAnalysis =
+    analyses.find((a) => a.dataset_id === "apollo17" && a.is_demonstration) ??
+    analyses.find((a) => a.dataset_id === "apollo17") ??
     null;
 
-  const openApollo17Demo = () => {
+  const recentTarget = activeAnalysis ?? analyses[0] ?? null;
+  const apolloHazard = useHazardSummaryQuery(apolloAnalysis?.analysis_id ?? null);
+
+  const reduceMotion =
+    reducedMotionPref === "reduce" ||
+    (reducedMotionPref === "system" &&
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  const openApollo17Explorer = () => {
     setActiveDatasetId("apollo17");
-    if (demoAnalysis) {
-      setActiveAnalysisId(demoAnalysis.analysis_id);
+    if (apolloAnalysis) {
+      setActiveAnalysisId(apolloAnalysis.analysis_id);
     }
     setGlobeMode("discovery");
-    router.push("/workspace?demo=apollo17");
+    setRenderView("regional2d");
+    router.push("/explorer");
   };
 
+  const openRecentAnalysis = (analysisId: string, datasetId: string) => {
+    setActiveDatasetId(datasetId);
+    setActiveAnalysisId(analysisId);
+    setRenderView("regional2d");
+    router.push("/explorer");
+  };
+
+  const areaStats = (apolloHazard.data?.area_stats ?? {}) as Record<string, { fraction_of_valid_pct?: number }>;
+  const lowPct = areaStats.LOW_MAPPED_HAZARD?.fraction_of_valid_pct;
+  const cautionPct = areaStats.CAUTION?.fraction_of_valid_pct;
+  const highPct = areaStats.HIGH_MAPPED_HAZARD?.fraction_of_valid_pct;
+  const unknownPct = areaStats.UNKNOWN?.fraction_of_valid_pct;
+
+  const workflowStages = [
+    {
+      step: "01",
+      title: "Observe",
+      desc: "Ingest IAU_2015:30100 lunar GeoTIFFs or calibrated regional imagery with native GSD fidelity.",
+      href: "/analysis",
+      icon: Eye,
+    },
+    {
+      step: "02",
+      title: "Detect",
+      desc: "Run checkpoint-agnostic YOLO boulder segmentation across Quick, Regional, or Precision scan profiles.",
+      href: "/explorer",
+      icon: Sparkles,
+    },
+    {
+      step: "03",
+      title: "Understand",
+      desc: "Tune physical diameter, density, and DEM slope cutoffs in real time while preserving unknown flags.",
+      href: "/hazards",
+      icon: Layers,
+    },
+    {
+      step: "04",
+      title: "Plan",
+      desc: "Screen SE(2) lander footprints, compute A* rover routes, and evaluate Monte Carlo exposure.",
+      href: "/mission",
+      icon: Compass,
+    },
+  ];
+
+  const capabilityCards = [
+    {
+      title: "Hazard Intelligence",
+      desc: "Dynamic threshold tuning, DEM terrain roughness, visibility masks & model evidence.",
+      href: "/hazards",
+      icon: ShieldAlert,
+    },
+    {
+      title: "Landing Planning",
+      desc: "Exact Shapely SE(2) footprint screening across 1.0 m / 15° candidate grids.",
+      href: "/mission",
+      icon: Compass,
+    },
+    {
+      title: "Rover Navigation",
+      desc: "Admissible A* traverse planning with obstacle inflation and unknown-terrain blocking.",
+      href: "/mission",
+      icon: Navigation,
+    },
+    {
+      title: "Touchdown Simulation",
+      desc: "Seeded PCG64 Monte Carlo & scrambled Sobol dispersion with P(H ∪ U) intervals.",
+      href: "/simulation",
+      icon: Activity,
+    },
+  ];
+
+  const backendReady = health.data?.status === "ok" || health.data?.status === "healthy";
+
   return (
-    <div className="lunar-grid-backdrop min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Top Bar */}
-      <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-6 py-3 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]">
-              <Moon className="h-5 w-5" />
-            </div>
+    <AppShell
+      title="Overview"
+      subtitle="Planetary Intelligence Entry"
+      topBarActions={
+        <Link href="/workspace" className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+          Legacy Workspace
+        </Link>
+      }
+    >
+      <div className="mx-auto max-w-6xl space-y-10 pb-8">
+        {/* Cinematic Hero */}
+        <motion.section
+          initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: "easeOut" }}
+          className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 lg:p-10"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full bg-[var(--accent-primary)]/8 blur-3xl"
+          />
+          <div className="relative grid items-center gap-8 lg:grid-cols-[1.25fr_1fr]">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="font-display text-base font-bold tracking-wide">LUNARIS</span>
-                <span className="rounded border border-[var(--accent-secondary)]/40 bg-[var(--accent-secondary)]/12 px-1.5 py-0.5 font-mono-tech text-[10px] text-[var(--accent-secondary)]">
-                  V3.1 FINALS
-                </span>
+              <div className="font-mono-tech inline-flex items-center gap-2 rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-primary)]/8 px-3 py-1 text-[11px] tracking-wider text-[var(--accent-primary)]">
+                IAU_2015:30100 · LUNAR SURFACE INTELLIGENCE
               </div>
-              <p className="text-[11px] text-[var(--text-secondary)]">
-                Lunar Boulder Hazard Mapper — Planetary Mission Control
+              <h2 className="font-display mt-4 text-3xl font-bold leading-[1.1] tracking-tight text-[var(--text-primary)] sm:text-4xl">
+                Beyond the visible.
+                <br />
+                Into the measurable.
+              </h2>
+              <p className="mt-4 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
+                LUNARIS transforms high-resolution orbital imagery into georeferenced boulder outlines,
+                metric hazard surfaces, explicit uncertainty layers, and spacecraft-specific mission screening.
               </p>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-3">
-            <ConnectionAndGateBar
-              health={health.data}
-              readiness={readiness.data}
-              isError={health.isError}
-              onRefresh={() => {
-                void health.refetch();
-                void readiness.refetch();
-              }}
-            />
-            <Button
-              size="xs"
-              variant="secondary"
-              onClick={toggleTheme}
-              aria-label="Toggle light or dark theme"
-              title="Switch dark / light theme"
-            >
-              {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Hero + Workstation Entry */}
-      <main className="mx-auto grid max-w-6xl gap-6 px-6 py-8 lg:grid-cols-12">
-        <div className="flex flex-col justify-between gap-6 lg:col-span-7">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono-tech text-[11px] text-[var(--accent-primary)]">
-              <Compass className="h-3.5 w-3.5" />
-              <span>IAU_2015:30100 SPHERICAL MOON • R = 1,737,400 m</span>
-            </div>
-
-            <h1 className="mt-4 font-display text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
-              Lunar Surface Boulder Segmentation, Geodesy &amp; Dynamic Hazard Workstation
-            </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
-              Built for the STARFORGE SW-1 Lunar Boulder Hazard Mapper specification. Inspect LROC
-              orthomosaics on the true Moon sphere, filter physically measured boulder catalogues,
-              tune hazard thresholds in real time without re-running inference, and audit evidence
-              provenance across 19 scientific layers.
-            </p>
-
-            {/* Primary Actions */}
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Button variant="primary" size="md" onClick={openApollo17Demo}>
-                Open Apollo 17 Demonstration
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => {
-                  setActiveDatasetId("apollo17");
-                  if (demoAnalysis) setActiveAnalysisId(demoAnalysis.analysis_id);
-                  router.push("/workspace?demo=apollo17&tour=1");
-                }}
-              >
-                Guided Tour (16 Steps)
-              </Button>
-              <Link href="/workspace?action=new-analysis">
-                <Button variant="secondary" size="md">
-                  <Sparkles className="h-4 w-4 text-[var(--accent-secondary)]" />
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <Button variant="primary" size="md" onClick={openApollo17Explorer}>
+                  Explore Apollo 17
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+                <Button variant="secondary" size="md" onClick={() => router.push("/analysis?step=upload")}>
+                  <FlaskConical className="h-4 w-4" />
                   Start New Analysis
                 </Button>
-              </Link>
-              <Link href="/workspace">
-                <Button variant="ghost" size="md">
-                  Enter Mission Workspace
+                {recentTarget && (
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    onClick={() => openRecentAnalysis(recentTarget.analysis_id, recentTarget.dataset_id)}
+                  >
+                    Continue {recentTarget.analysis_id}
+                  </Button>
+                )}
+              </div>
+
+              {experienceLevel === "guided" && (
+                <p className="mt-4 text-xs text-[var(--text-muted)]">
+                  Guided Mode active: start with <strong>Explore Apollo 17</strong> to inspect mapped boulders on the 0.6 m/px LROC NAC orthomosaic.
+                </p>
+              )}
+            </div>
+
+            {/* Signature Real Lunar Imagery Frame */}
+            <div className="relative overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[#06080d]">
+              <img
+                src="/assets/apollo17-preview.png"
+                alt="Apollo 17 Taurus-Littrow 0.6 m/px LROC NAC orthomosaic"
+                className="h-64 w-full object-cover sm:h-72"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[#080a0f]/90 px-3.5 py-2.5 text-[11px] text-[#e8edf5]">
+                <span className="font-mono-tech">Apollo 17 · 504×504 m · 0.60 m/px NAC</span>
+                <span className="font-mono-tech text-[#65d9f0]">
+                  {apolloAnalysis ? "Cached Baseline" : "Demo Reference"}
+                </span>
+              </div>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* 4-Stage Product Workflow */}
+        <section aria-labelledby="workflow-heading">
+          <div className="mb-4 flex items-baseline justify-between">
+            <h3 id="workflow-heading" className="font-display text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Scientific Workflow
+            </h3>
+            <span className="text-xs text-[var(--text-muted)]">Click any stage to enter directly</span>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {workflowStages.map((st) => {
+              const Icon = st.icon;
+              return (
+                <Link
+                  key={st.step}
+                  href={st.href}
+                  className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 transition-colors hover:border-[var(--accent-primary)]/50 hover:bg-[var(--bg-elevated)]/60"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono-tech text-xs font-semibold text-[var(--accent-primary)]">
+                      {st.step}
+                    </span>
+                    <Icon className="h-4 w-4 text-[var(--text-muted)] transition-colors group-hover:text-[var(--accent-primary)]" />
+                  </div>
+                  <div className="font-display mt-3 text-base font-semibold text-[var(--text-primary)]">
+                    {st.title}
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {st.desc}
+                  </p>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Signature Apollo 17 Preview + Recent Analyses */}
+        <section className="grid gap-6 lg:grid-cols-[1.1fr_1.2fr]">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                Signature Scientific Baseline — Apollo 17
+              </h3>
+              <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">
+                {apolloAnalysis?.analysis_id ?? "Demo Ready"}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Cached Taurus-Littrow baseline combining 0.60 m/px orthomosaic detections with native 2.0 m/px DEM slope.
+            </p>
+
+            <div className="mt-4 grid grid-cols-3 gap-3">
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Profile</div>
+                <div className="font-mono-tech mt-1 text-xs font-semibold text-[var(--text-primary)]">
+                  {apolloAnalysis?.inference_profile ?? "regional_scan"}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Revision</div>
+                <div className="font-mono-tech mt-1 text-xs font-semibold text-[var(--accent-primary)]">
+                  {apolloAnalysis?.active_revision_id ?? "rev_0000"}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Heights</div>
+                <div className="font-mono-tech mt-1 text-xs font-semibold text-[var(--text-secondary)]">
+                  null (unavailable)
+                </div>
+              </div>
+            </div>
+
+            {apolloHazard.data && (
+              <div className="mt-4">
+                <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                  <span>Valid Classified Area Distribution (v{apolloHazard.data.hazard_version})</span>
+                  <span className="font-mono-tech">10×10 m window</span>
+                </div>
+                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+                  {typeof lowPct === "number" && (
+                    <div style={{ width: `${lowPct}%` }} className="bg-[var(--hazard-low)]" title={`Low: ${lowPct.toFixed(1)}%`} />
+                  )}
+                  {typeof cautionPct === "number" && (
+                    <div style={{ width: `${cautionPct}%` }} className="bg-[var(--hazard-caution)]" title={`Caution: ${cautionPct.toFixed(1)}%`} />
+                  )}
+                  {typeof highPct === "number" && (
+                    <div style={{ width: `${highPct}%` }} className="bg-[var(--hazard-high)]" title={`High: ${highPct.toFixed(1)}%`} />
+                  )}
+                  {typeof unknownPct === "number" && (
+                    <div style={{ width: `${unknownPct}%` }} className="bg-[var(--hazard-unknown)]" title={`Unknown: ${unknownPct.toFixed(1)}%`} />
+                  )}
+                </div>
+                <div className="font-mono-tech mt-2 flex flex-wrap gap-4 text-[11px] text-[var(--text-secondary)]">
+                  <span>Low {lowPct?.toFixed(1) ?? "—"}%</span>
+                  <span>Caution {cautionPct?.toFixed(1) ?? "—"}%</span>
+                  <span>High {highPct?.toFixed(1) ?? "—"}%</span>
+                  <span>Unknown {unknownPct?.toFixed(1) ?? "—"}%</span>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" onClick={openApollo17Explorer}>
+                <Globe className="h-3.5 w-3.5" />
+                Inspect in Lunar Explorer
+              </Button>
+              <Link href="/hazards">
+                <Button size="sm" variant="secondary">
+                  Open Hazard Intelligence
                 </Button>
               </Link>
             </div>
           </div>
 
-          {/* Honest System Status Strip */}
-          <div className="grid gap-3 sm:grid-cols-3">
-            <PanelCard className="p-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent-primary)]">
-                <Globe className="h-4 w-4" />
-                <span>Offline Discovery Ready</span>
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                Recent Persisted Analyses
+              </h3>
+              <Link href="/analysis" className="text-xs font-medium text-[var(--accent-primary)] hover:underline">
+                View All →
+              </Link>
+            </div>
+
+            {isLoadingAnalyses ? (
+              <div className="mt-4 space-y-2">
+                <div className="h-10 animate-pulse rounded bg-[var(--bg-elevated)]" />
+                <div className="h-10 animate-pulse rounded bg-[var(--bg-elevated)]" />
               </div>
-              <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
-                Spherical Moon ellipsoid (<code className="font-mono-tech">1,737.4 km</code>) +{" "}
-                <code className="font-mono-tech">lunaris-local-pyramid-v1</code> regional tiles run with zero internet tokens.
+            ) : analyses.length === 0 ? (
+              <p className="mt-4 text-xs text-[var(--text-secondary)]">
+                No persisted analysis sessions yet. Click <strong>Start New Analysis</strong> or <strong>Explore Apollo 17</strong> to begin.
               </p>
-            </PanelCard>
-            <PanelCard className="p-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent-secondary)]">
-                <Layers className="h-4 w-4" />
-                <span>19 Scientific Layers</span>
+            ) : (
+              <div className="mt-3 divide-y divide-[var(--border-subtle)]">
+                {analyses.slice(0, 5).map((an) => (
+                  <div key={an.analysis_id} className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-tech truncate text-xs font-medium text-[var(--text-primary)]">
+                          {an.analysis_id}
+                        </span>
+                        <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                          {an.dataset_id}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        {an.inference_profile} · {an.model_id} · {an.execution_state}
+                      </div>
+                    </div>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => openRecentAnalysis(an.analysis_id, an.dataset_id)}
+                    >
+                      Open
+                    </Button>
+                  </div>
+                ))}
               </div>
-              <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
-                Dynamic hazards preserve <code className="font-mono-tech">UNKNOWN</code> uncertainty flags,
-                native <code className="font-mono-tech">2.0 m/px</code> DEM scale honesty, and{" "}
-                <code className="font-mono-tech">null</code> heights.
-              </p>
-            </PanelCard>
-            <PanelCard className="p-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-[var(--status-amber-text)]">
-                <Database className="h-4 w-4" />
-                <span>Local Backend State</span>
-              </div>
-              <p className="mt-1.5 font-mono-tech text-[11px] text-[var(--text-secondary)]">
-                {datasets.data ? `${datasets.data.length} dataset(s)` : "Connecting..."} •{" "}
-                {demoAnalysis
-                  ? `Cached Apollo 17 (${demoAnalysis.execution_state})`
-                  : "Demo ready to launch"}
-              </p>
-            </PanelCard>
+            )}
           </div>
-        </div>
+        </section>
 
-        {/* Authentic Apollo 17 Preview Panel */}
-        <div className="lg:col-span-5">
-          <PanelCard className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2.5">
-              <div>
-                <p className="font-display text-xs font-semibold uppercase tracking-wider">
-                  Apollo 17 Taurus-Littrow AOI
-                </p>
-                <p className="font-mono-tech text-[11px] text-[var(--text-secondary)]">
-                  20.1908 deg N, 30.7717 deg E • 0.6 m/px NAC Orthomosaic
-                </p>
-              </div>
-              <span className="rounded border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-2 py-0.5 font-mono-tech text-[10px] text-[var(--accent-primary)]">
-                REAL DATA
-              </span>
-            </div>
+        {/* Mission Capabilities Strip */}
+        <section>
+          <h3 className="font-display mb-4 text-sm font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            Mission Capabilities
+          </h3>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {capabilityCards.map((c) => {
+              const Icon = c.icon;
+              return (
+                <Link
+                  key={c.title}
+                  href={c.href}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]/40"
+                >
+                  <Icon className="h-4 w-4 text-[var(--accent-secondary)]" />
+                  <div className="font-display mt-2.5 text-sm font-semibold text-[var(--text-primary)]">
+                    {c.title}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">{c.desc}</p>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
 
-            <div className="relative aspect-square w-full bg-[#05070c]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={
-                  health.data?.status === "ok"
-                    ? `${process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"}/v1/datasets/apollo17/preview?max_dim=512`
-                    : "/assets/apollo17-preview.png"
-                }
-                alt="Apollo 17 Taurus-Littrow Lunar Reconnaissance Orbiter Narrow Angle Camera orthomosaic preview"
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[#080b12]/85 px-2.5 py-1.5 font-mono-tech text-[10px] text-[#edf2f7]">
-                <span>504 x 504 m AOI • 840 x 840 px</span>
-                <span>DEM 2.0 m/px</span>
-              </div>
-            </div>
-
-            <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 text-[11px] text-[var(--text-secondary)]">
-              <div className="flex items-start gap-2">
-                <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f2d27f]" />
-                <p>
-                  <strong className="text-[var(--text-primary)]">Provisional Working Model:</strong>{" "}
-                  Fallback detector <span className="font-mono-tech">EXP-C (yolo26s-seg)</span> is active for
-                  research evaluation. Stage 02 G1 &amp; Stage 03 G2 gates remain <span className="font-mono-tech">NOT_PASSED</span>;
-                  outputs do not constitute landing certification.
-                </p>
-              </div>
-            </div>
-          </PanelCard>
-        </div>
-      </main>
-    </div>
+        {/* Restrained Scientific Status Footer */}
+        <footer className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 px-4 py-3 text-[11px] text-[var(--text-secondary)]">
+          <div>
+            <strong>Provisional Scientific Notice:</strong> Fallback detector{" "}
+            <span className="font-mono-tech">EXP-C (yolo26s-seg)</span> is active for research screening; Gates G1 &amp; G2 remain{" "}
+            <span className="font-mono-tech text-[var(--status-amber-text)]">
+              {readiness.data?.g1_detector_passed ? "PASSED" : "NOT_PASSED"}
+            </span>
+            . Outputs are not flight certification.
+          </div>
+          <div className="font-mono-tech text-[10px] text-[var(--text-muted)]">
+            {backendReady ? "API Ready" : "API Checking"} · {datasets.data?.length ?? 0} dataset(s) · Offline Mode
+          </div>
+        </footer>
+      </div>
+    </AppShell>
   );
 }
