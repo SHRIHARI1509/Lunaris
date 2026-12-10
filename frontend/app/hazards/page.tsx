@@ -13,6 +13,7 @@ import Regional2DCanvas from "@/components/viewer/Regional2DCanvas";
 import { useActiveSession } from "@/hooks/useActiveSession";
 import {
   useAnalysisDetailQuery,
+  useAnalysisStatusQuery,
   useBoulderSpatialQuery,
   useComparisonResultsQuery,
   useDatasetMetadataQuery,
@@ -79,17 +80,21 @@ function HazardIntelligenceInner() {
   };
 
   const detail = useAnalysisDetailQuery(effectiveAnalysisId);
+  const statusQuery = useAnalysisStatusQuery(effectiveAnalysisId);
+  const isCompleted =
+    statusQuery.data?.execution_state === "COMPLETED" ||
+    statusQuery.data?.execution_state === "COMPLETED_WITH_LIMITATIONS";
   const dataset = useDatasetMetadataQuery(effectiveDatasetId);
-  const layers = useLayersQuery(effectiveAnalysisId);
+  const layers = useLayersQuery(effectiveAnalysisId, isCompleted);
   const models = useModelsQuery();
   const modelDetail = useModelDetailQuery(selectedModelId);
-  const spatial = useBoulderSpatialQuery(effectiveAnalysisId, boulderFilters);
-  const hazardSummary = useHazardSummaryQuery(effectiveAnalysisId);
-  const evidenceSummary = useEvidenceSummaryQuery(effectiveAnalysisId);
-  const terrainMeta = useTerrainMetadataQuery(effectiveAnalysisId);
-  const capabilities = useMissionCapabilitiesQuery(effectiveAnalysisId);
-  const simResults = useSimulationResultsQuery(effectiveAnalysisId);
-  const compResults = useComparisonResultsQuery(effectiveAnalysisId);
+  const spatial = useBoulderSpatialQuery(effectiveAnalysisId, boulderFilters, isCompleted);
+  const hazardSummary = useHazardSummaryQuery(effectiveAnalysisId, isCompleted);
+  const evidenceSummary = useEvidenceSummaryQuery(effectiveAnalysisId, isCompleted);
+  const terrainMeta = useTerrainMetadataQuery(effectiveAnalysisId, isCompleted);
+  const capabilities = useMissionCapabilitiesQuery(effectiveAnalysisId, isCompleted);
+  const simResults = useSimulationResultsQuery(effectiveAnalysisId, isCompleted);
+  const compResults = useComparisonResultsQuery(effectiveAnalysisId, isCompleted);
 
   const recalc = useHazardRecalculateMutation(effectiveAnalysisId);
   const pointInspect = usePointInspectMutation(effectiveAnalysisId);
@@ -124,17 +129,22 @@ function HazardIntelligenceInner() {
   return (
     <AppShell
       title="Hazard Intelligence"
-      subtitle="Hazard Mapping, Terrain, Uncertainty & Model Evidence"
+      subtitle="Mapping, Terrain, Uncertainty & Evidence"
       inspectorTitle="Cell & Evidence Inspector"
       inspectorSubtitle={effectiveDatasetId}
       inspectorContent={
         <CellInspectorPanel inspection={pointInspect.data} isPending={pointInspect.isPending} />
       }
-      topBarActions={
-        <div role="tablist" aria-label="Hazard Intelligence sections" className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5">
+    >
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div
+          role="tablist"
+          aria-label="Hazard Intelligence sections"
+          className="inline-flex flex-wrap gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+        >
           {[
             { id: "mapping" as const, label: "Hazard Mapping", icon: ShieldAlert },
-            { id: "terrain" as const, label: "Terrain", icon: Mountain },
+            { id: "terrain" as const, label: "Terrain Intelligence", icon: Mountain },
             { id: "uncertainty" as const, label: "Uncertainty", icon: HelpCircle },
             { id: "evidence" as const, label: "Model Evidence", icon: Cpu },
           ].map((item) => {
@@ -146,21 +156,18 @@ function HazardIntelligenceInner() {
                 aria-selected={tab === item.id}
                 type="button"
                 onClick={() => setTabAndUrl(item.id)}
-                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   tab === item.id
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--accent-primary)]/14 text-[var(--accent-primary)]"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{item.label}</span>
+                <span>{item.label}</span>
               </button>
             );
           })}
         </div>
-      }
-    >
-      <div className="mx-auto max-w-6xl space-y-6">
         {/* TAB 1: HAZARD MAPPING */}
         {tab === "mapping" && (
           <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">

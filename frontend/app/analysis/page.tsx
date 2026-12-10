@@ -98,7 +98,10 @@ function AnalysisStudioInner() {
   const models = useModelsQuery();
   const analysisDetail = useAnalysisDetailQuery(effectiveAnalysisId);
   const statusQuery = useAnalysisStatusQuery(effectiveAnalysisId);
-  const spatial = useBoulderSpatialQuery(effectiveAnalysisId, boulderFilters);
+  const isCompleted =
+    statusQuery.data?.execution_state === "COMPLETED" ||
+    statusQuery.data?.execution_state === "COMPLETED_WITH_LIMITATIONS";
+  const spatial = useBoulderSpatialQuery(effectiveAnalysisId, boulderFilters, isCompleted);
 
   const jobStatus = useJobStatusQuery(activeJobId, Boolean(activeJobId));
   const isJobTerminal = ["COMPLETED", "SUCCEEDED", "FAILED", "CANCELLED"].includes(
@@ -198,14 +201,17 @@ function AnalysisStudioInner() {
   return (
     <AppShell
       title="Analysis Studio"
-      subtitle="Guided Wizard, Boulder Catalogue & Session History"
-      topBarActions={
-        <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5">
+      subtitle="Wizard, Catalogue & Session History"
+    >
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div className="inline-flex flex-wrap gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
           <button
             type="button"
             onClick={() => setTab("wizard")}
-            className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
-              tab === "wizard" ? "bg-[var(--bg-surface)] text-[var(--text-primary)]" : "text-[var(--text-secondary)]"
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              tab === "wizard"
+                ? "bg-[var(--accent-primary)]/14 text-[var(--accent-primary)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             }`}
           >
             <FlaskConical className="h-3.5 w-3.5" />
@@ -214,8 +220,10 @@ function AnalysisStudioInner() {
           <button
             type="button"
             onClick={() => setTab("catalogue")}
-            className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
-              tab === "catalogue" ? "bg-[var(--bg-surface)] text-[var(--text-primary)]" : "text-[var(--text-secondary)]"
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              tab === "catalogue"
+                ? "bg-[var(--accent-primary)]/14 text-[var(--accent-primary)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Table2 className="h-3.5 w-3.5" />
@@ -224,17 +232,16 @@ function AnalysisStudioInner() {
           <button
             type="button"
             onClick={() => setTab("history")}
-            className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium ${
-              tab === "history" ? "bg-[var(--bg-surface)] text-[var(--text-primary)]" : "text-[var(--text-secondary)]"
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              tab === "history"
+                ? "bg-[var(--accent-primary)]/14 text-[var(--accent-primary)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             }`}
           >
             <History className="h-3.5 w-3.5" />
             History ({analyses.length})
           </button>
         </div>
-      }
-    >
-      <div className="mx-auto max-w-6xl space-y-6">
         {/* KPI Strip */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatTile label="Active Dataset" value={datasetMeta.data?.name ?? effectiveDatasetId} />

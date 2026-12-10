@@ -54,7 +54,7 @@ export function TopBar({
             <span className="hidden truncate text-xs text-[var(--text-secondary)] sm:inline">{subtitle}</span>
           </>
         )}
-        <span className="font-mono-tech hidden items-center rounded-full border border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/8 px-2.5 py-0.5 text-[11px] text-[var(--accent-primary)] md:inline-flex">
+        <span className="font-mono-tech hidden shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/8 px-2.5 py-0.5 text-[11px] text-[var(--accent-primary)] md:inline-flex">
           {activeDatasetId} · {activeAnalysis?.active_revision_id ?? "rev_0000"}
         </span>
         {jobRunning && (
