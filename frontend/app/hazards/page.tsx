@@ -131,30 +131,32 @@ function HazardIntelligenceInner() {
         <CellInspectorPanel inspection={pointInspect.data} isPending={pointInspect.isPending} />
       }
     >
-      <div className="mx-auto max-w-[1480px] space-y-5">
+      <div className="mx-auto max-w-[1480px] space-y-4">
         <div
           role="tablist"
           aria-label="Hazard Intelligence sections"
-          className="inline-flex flex-wrap gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+          className="inline-flex min-h-[38px] flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-well)] p-1"
         >
           {[
             { id: "mapping" as const, label: "Hazard Mapping", icon: ShieldAlert },
             { id: "evidence" as const, label: "Model Evidence", icon: Cpu },
           ].map((item) => {
             const Icon = item.icon;
+            const active = tab === item.id;
             return (
               <button
                 key={item.id}
                 role="tab"
-                aria-selected={tab === item.id}
+                aria-selected={active}
                 type="button"
                 onClick={() => setTabAndUrl(item.id)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  tab === item.id
-                    ? "bg-[var(--accent-primary)]/14 text-[var(--accent-primary)]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className={`inline-flex items-center gap-1.5 rounded-[4px] border px-3 py-1 text-xs font-medium transition-colors duration-150 ${
+                  active
+                    ? "border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/12 font-semibold text-[var(--text-primary)]"
+                    : "border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
+                {active && <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)]" />}
                 <Icon className="h-3.5 w-3.5" />
                 <span>{item.label}</span>
               </button>
@@ -164,9 +166,9 @@ function HazardIntelligenceInner() {
 
         {/* TAB 1: HAZARD MAPPING */}
         {tab === "mapping" && (
-          <div className="grid gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-8 flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-2.5">
+          <div className="grid gap-4 lg:grid-cols-12">
+            <div className="lg:col-span-8 flex flex-col overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-3.5 py-2">
                 <div>
                   <div className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
                     Classified Hazard Surface
@@ -189,7 +191,7 @@ function HazardIntelligenceInner() {
                     <button
                       type="button"
                       onClick={() => setLocalCameraCmd({ kind: "zoom_in", seq: Date.now() })}
-                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                       title="Zoom in"
                       aria-label="Zoom in"
                     >
@@ -198,7 +200,7 @@ function HazardIntelligenceInner() {
                     <button
                       type="button"
                       onClick={() => setLocalCameraCmd({ kind: "zoom_out", seq: Date.now() })}
-                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                       title="Zoom out"
                       aria-label="Zoom out"
                     >
@@ -207,7 +209,7 @@ function HazardIntelligenceInner() {
                     <button
                       type="button"
                       onClick={() => setLocalCameraCmd({ kind: "fit_analysis", seq: Date.now() })}
-                      className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="inline-flex h-7 items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                       title="Fit to viewport"
                     >
                       <Maximize2 className="h-3 w-3" />
@@ -252,7 +254,7 @@ function HazardIntelligenceInner() {
               />
 
               {/* Essential Scientific Uncertainty Warnings integrated directly in Hazard Mapping */}
-              <div className="rounded-xl border border-amber-500/35 bg-amber-500/8 p-4 space-y-2 text-xs">
+              <div className="rounded-md border border-amber-500/35 bg-amber-500/8 p-3.5 space-y-2 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-[var(--status-amber-text)]">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   <span>Scientific Uncertainty Notice</span>
@@ -292,11 +294,11 @@ function HazardIntelligenceInner() {
               theme={theme}
             />
 
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
               <button
                 type="button"
                 onClick={() => setAdvOpen((v) => !v)}
-                className="flex w-full items-center justify-between px-5 py-3.5 text-left"
+                className="flex w-full items-center justify-between px-4 py-3 text-left"
               >
                 <div>
                   <div className="font-display text-sm font-semibold text-[var(--text-primary)]">

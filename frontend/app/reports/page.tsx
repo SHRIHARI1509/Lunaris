@@ -177,7 +177,7 @@ export default function ReportsExportsPage() {
         </Button>
       }
     >
-      <div className="mx-auto max-w-[1440px] space-y-5">
+      <div className="mx-auto max-w-[1440px] space-y-4">
         {/* Top Metrics */}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatTile
@@ -208,10 +208,10 @@ export default function ReportsExportsPage() {
         </div>
 
         {/* Grouped Library + Preview + Jobs & Export Generator */}
-        <div className="grid gap-5 lg:grid-cols-12">
+        <div className="grid gap-4 lg:grid-cols-12">
           {/* Left: Searchable Deliverable Library */}
           <div className="lg:col-span-5 space-y-4">
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                   Deliverable Library
@@ -229,7 +229,7 @@ export default function ReportsExportsPage() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search reports, exports, or SHA-256…"
-                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                  className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-well)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                 />
               </div>
 
@@ -246,10 +246,10 @@ export default function ReportsExportsPage() {
                     key={cat.id}
                     type="button"
                     onClick={() => setCategory(cat.id)}
-                    className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    className={`rounded-[3px] border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                       category === cat.id
                         ? "border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-well)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {cat.label}
@@ -257,7 +257,7 @@ export default function ReportsExportsPage() {
                 ))}
               </div>
 
-              <div className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
+              <div className="max-h-[360px] space-y-1.5 overflow-y-auto pr-1">
                 {libraryItems.map((item) => {
                   const selected = activeDoc?.id === item.id;
                   const Icon =
@@ -271,10 +271,10 @@ export default function ReportsExportsPage() {
                       key={item.id}
                       type="button"
                       onClick={() => setSelectedDocId(item.id)}
-                      className={`w-full rounded-lg border p-2.5 text-left transition-colors ${
+                      className={`w-full rounded-[4px] border p-2.5 text-left transition-colors ${
                         selected
-                          ? "border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/10"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]"
+                          ? "border-[var(--accent-primary)]/60 border-l-2 border-l-[var(--accent-primary)] bg-[var(--accent-primary)]/10"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-well)] hover:border-[var(--border-strong)]"
                       }`}
                     >
                       <div className="flex items-start gap-2.5">
@@ -321,7 +321,7 @@ export default function ReportsExportsPage() {
 
           {/* Right: Structured Document Preview & Provenance */}
           <div className="lg:col-span-7">
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
                 <div>
                   <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
@@ -353,13 +353,13 @@ export default function ReportsExportsPage() {
               </div>
 
               {activeDoc?.sha256 && (
-                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-tech text-[11px] text-[var(--text-secondary)]">
+                <div className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-well)] px-3 py-2 font-mono-tech text-[11px] text-[var(--text-secondary)]">
                   <span className="text-[var(--text-muted)]">SHA-256: </span>
                   <span className="break-all text-[var(--text-primary)]">{activeDoc.sha256}</span>
                 </div>
               )}
 
-              <pre className="max-h-[540px] overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 font-mono-tech text-[11px] leading-relaxed text-[var(--text-primary)]">
+              <pre className="max-h-[540px] overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-well)] p-4 font-mono-tech text-[11px] leading-relaxed text-[var(--text-primary)]">
                 {JSON.stringify(activeDoc?.payload ?? {}, null, 2)}
               </pre>
             </div>
