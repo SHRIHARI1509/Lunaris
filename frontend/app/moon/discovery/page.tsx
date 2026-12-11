@@ -346,10 +346,10 @@ export default function DiscoveryMoonPage() {
 
       {/* Top-Left Toolbar: Status, Current Image Only Toggle, Science Layers, 30° Grid, Sync */}
       <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2">
-        <div className="glass-hud flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]">
+        <div className="glass-hud flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]">
           <Orbit className="h-3.5 w-3.5 text-cyan-400" />
           <span>Discovery Mode</span>
-          <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono-tech text-[10px] text-cyan-300">
+          <span className="rounded-[3px] bg-cyan-500/15 px-1.5 py-0.5 font-mono-tech text-[10px] text-cyan-300">
             {registeredDiscoveries.length} mapped
           </span>
         </div>
@@ -358,15 +358,15 @@ export default function DiscoveryMoonPage() {
           type="button"
           onClick={handleToggleCurrentOnly}
           aria-pressed={currentImageOnly}
-          className={`glass-hud flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+          className={`glass-hud flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
             currentImageOnly
-              ? "border border-cyan-400/60 bg-cyan-500/20 text-cyan-200"
+              ? "border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--text-primary)] shadow-[0_0_8px_rgba(59,130,246,0.25)]"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
           <Focus className="h-3.5 w-3.5" />
           <span>Current Image Only</span>
-          <span className="rounded bg-black/40 px-1 py-0.5 font-mono-tech text-[9px]">
+          <span className="rounded-[3px] bg-black/40 px-1 py-0.5 font-mono-tech text-[10px]">
             {currentImageOnly ? "ON" : "OFF"}
           </span>
         </button>
@@ -374,7 +374,11 @@ export default function DiscoveryMoonPage() {
         <button
           type="button"
           onClick={() => setOverlayPopoverOpen((v) => !v)}
-          className="glass-hud flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60"
+          className={`glass-hud flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+            overlayPopoverOpen
+              ? "border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/15 text-[var(--text-primary)]"
+              : "text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60"
+          }`}
         >
           <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
           <span>Science Layers</span>
@@ -383,9 +387,9 @@ export default function DiscoveryMoonPage() {
         <button
           type="button"
           onClick={() => setShowCoordinateGrid(!showCoordinateGrid)}
-          className={`glass-hud flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+          className={`glass-hud flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
             showCoordinateGrid
-              ? "text-[var(--accent-primary)]"
+              ? "border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -397,7 +401,7 @@ export default function DiscoveryMoonPage() {
           type="button"
           onClick={() => void syncDiscoveryAtlas()}
           disabled={syncing}
-          className="glass-hud flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-60"
+          className="glass-hud flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-60"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
           <span>Sync</span>
@@ -406,7 +410,7 @@ export default function DiscoveryMoonPage() {
 
       {/* Scientific Overlay Popover */}
       {overlayPopoverOpen && (
-        <div className="glass-hud absolute top-16 left-4 z-30 w-72 rounded-xl p-4 shadow-2xl space-y-3 text-xs">
+        <div className="glass-hud absolute top-16 left-4 z-30 w-72 rounded-md p-4 shadow-2xl space-y-3 text-xs">
           <div className="flex items-center justify-between">
             <span className="font-display font-semibold text-[var(--text-primary)]">
               Discovery Overlays
@@ -471,7 +475,7 @@ export default function DiscoveryMoonPage() {
             <label className="flex items-center justify-between gap-2 cursor-pointer">
               <span>
                 Terrain / Slope{" "}
-                <span className="font-mono-tech text-[9px] text-[var(--text-muted)]">
+                <span className="font-mono-tech text-[10px] text-[var(--text-muted)]">
                   ({intelligence?.has_measured_dem ? "Measured" : "Approx"})
                 </span>
               </span>
@@ -495,11 +499,11 @@ export default function DiscoveryMoonPage() {
       )}
 
       {/* Top-Right: Camera & Fullscreen Controls */}
-      <div className="glass-hud absolute top-4 right-4 z-20 flex items-center gap-1 rounded-lg p-1">
+      <div className="glass-hud absolute top-4 right-4 z-20 flex items-center divide-x divide-[var(--border-subtle)] rounded-md p-0.5">
         <button
           type="button"
           onClick={() => setCameraCommand({ kind: "zoom_in", seq: Date.now() })}
-          className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-l-[3px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           title="Zoom in"
         >
           <ZoomIn className="h-3.5 w-3.5" />
@@ -507,7 +511,7 @@ export default function DiscoveryMoonPage() {
         <button
           type="button"
           onClick={() => setCameraCommand({ kind: "zoom_out", seq: Date.now() })}
-          className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          className="inline-flex h-7 w-7 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           title="Zoom out"
         >
           <ZoomOut className="h-3.5 w-3.5" />
@@ -518,7 +522,7 @@ export default function DiscoveryMoonPage() {
             setInspectedCoord(null);
             setCameraCommand({ kind: "reset", seq: Date.now() });
           }}
-          className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          className="inline-flex h-7 w-7 items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           title="Reset camera to full globe"
         >
           <RotateCcw className="h-3.5 w-3.5" />
@@ -526,7 +530,7 @@ export default function DiscoveryMoonPage() {
         <button
           type="button"
           onClick={() => setFullscreen((v) => !v)}
-          className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-r-[3px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           title={fullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen"}
         >
           {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -539,7 +543,11 @@ export default function DiscoveryMoonPage() {
           type="button"
           onClick={() => setAtlasOpen((v) => !v)}
           aria-expanded={atlasOpen}
-          className="glass-hud flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-primary)] shadow-lg hover:bg-[var(--bg-elevated)]"
+          className={`glass-hud flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium shadow-lg ${
+            atlasOpen
+              ? "border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/12 text-[var(--text-primary)]"
+              : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+          }`}
         >
           <MapPin className="h-3.5 w-3.5 text-cyan-400" />
           <span>Discovery Atlas</span>
@@ -549,37 +557,37 @@ export default function DiscoveryMoonPage() {
         {atlasOpen && (
           <aside
             aria-label="Discovery Atlas"
-            className="glass-hud w-[330px] sm:w-[360px] max-h-[calc(100vh-11rem)] overflow-y-auto rounded-xl p-3 shadow-2xl space-y-3 text-xs"
+            className="glass-hud w-[330px] sm:w-[360px] max-h-[calc(100vh-11rem)] overflow-y-auto rounded-md p-3 shadow-2xl space-y-3 text-xs"
           >
             {/* Compact Metrics */}
-            <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-2 font-mono-tech">
+            <div className="grid grid-cols-3 gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-2 font-mono-tech">
               <div>
-                <div className="text-[9px] text-[var(--text-muted)]">ANALYZED</div>
+                <div className="text-[10px] text-[var(--text-muted)]">ANALYZED</div>
                 <div className="text-xs font-semibold text-[var(--text-primary)]">
                   {atlasStats?.total_analyzed_images ?? 0}
                 </div>
               </div>
               <div>
-                <div className="text-[9px] text-[var(--text-muted)]">REGISTERED</div>
+                <div className="text-[10px] text-[var(--text-muted)]">REGISTERED</div>
                 <div className="text-xs font-semibold text-cyan-300">
                   {atlasStats?.registered_regions_count ?? registeredDiscoveries.length}
                 </div>
               </div>
               <div>
-                <div className="text-[9px] text-[var(--text-muted)]">BOULDERS</div>
+                <div className="text-[10px] text-[var(--text-muted)]">BOULDERS</div>
                 <div className="text-xs font-semibold text-amber-300">
                   {atlasStats?.total_detected_boulders ?? 0}
                 </div>
               </div>
               <div className="col-span-2">
-                <div className="text-[9px] text-[var(--text-muted)]">UNIQUE MAPPED AREA</div>
+                <div className="text-[10px] text-[var(--text-muted)]">UNIQUE MAPPED AREA</div>
                 <div className="text-[11px] font-semibold text-[var(--text-primary)]">
                   {(atlasStats?.total_unique_mapped_area_km2 ?? 0).toFixed(4)} km² (
                   {(atlasStats?.lunar_surface_discovered_pct ?? 0).toFixed(6)}%)
                 </div>
               </div>
               <div>
-                <div className="text-[9px] text-[var(--text-muted)]">UNLOCATED</div>
+                <div className="text-[10px] text-[var(--text-muted)]">UNLOCATED</div>
                 <div className="text-xs font-semibold text-[var(--text-secondary)]">
                   {atlasStats?.unregistered_images_count ?? unregisteredQueue.length}
                 </div>
@@ -587,7 +595,7 @@ export default function DiscoveryMoonPage() {
             </div>
 
             {syncNotice && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1.5 text-[11px] text-amber-200">
+              <div className="rounded-md border border-amber-500/40 bg-amber-950/50 px-2.5 py-1.5 text-[11px] text-amber-200">
                 {syncNotice}
               </div>
             )}
@@ -595,10 +603,10 @@ export default function DiscoveryMoonPage() {
             {/* Selected / Current Discovery Inspector */}
             {selectedRecord && (
               <div
-                className={`rounded-lg border p-2.5 space-y-2 ${
+                className={`rounded-md border border-l-2 p-2.5 space-y-2 ${
                   selectedRecord.id === currentDiscoveryId
-                    ? "border-cyan-400/50 bg-cyan-950/25"
-                    : "border-amber-400/40 bg-amber-950/20"
+                    ? "border-cyan-400/50 border-l-cyan-400 bg-cyan-950/25"
+                    : "border-amber-400/40 border-l-amber-400 bg-amber-950/20"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -614,7 +622,7 @@ export default function DiscoveryMoonPage() {
                     </div>
                   </div>
                   <span
-                    className={`shrink-0 rounded px-1.5 py-0.5 font-mono-tech text-[9px] ${
+                    className={`shrink-0 rounded-[3px] px-1.5 py-0.5 font-mono-tech text-[10px] ${
                       selectedRecord.id === currentDiscoveryId
                         ? "bg-cyan-500/20 text-cyan-300"
                         : "bg-amber-500/20 text-amber-300"
@@ -641,13 +649,13 @@ export default function DiscoveryMoonPage() {
                   <div className="flex items-center gap-1.5">
                     <Link
                       href={`/explorer?dataset=${encodeURIComponent(selectedRecord.datasetId)}&analysis=${encodeURIComponent(selectedRecord.analysisId)}&view=2d`}
-                      className="flex-1 rounded-md bg-[var(--accent-primary)]/15 px-2 py-1 text-center text-[10px] font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/25"
+                      className="flex-1 rounded-[4px] bg-[var(--accent-primary)]/15 px-2 py-1 text-center text-[10px] font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/25"
                     >
                       Regional 2D →
                     </Link>
                     <Link
                       href={`/explorer?dataset=${encodeURIComponent(selectedRecord.datasetId)}&analysis=${encodeURIComponent(selectedRecord.analysisId)}&view=3d`}
-                      className="flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-center text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+                      className="flex-1 rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-center text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
                     >
                       Terrain 3D →
                     </Link>
@@ -665,7 +673,7 @@ export default function DiscoveryMoonPage() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter discoveries..."
-                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[#070a10] py-1.5 pr-2.5 pl-8 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                  className="w-full rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-well)] py-1.5 pr-2.5 pl-8 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                 />
               </div>
             )}
@@ -676,7 +684,7 @@ export default function DiscoveryMoonPage() {
                 Discovery History ({filteredRegistered.length})
               </div>
               {filteredRegistered.length === 0 ? (
-                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
                   Globe is blank. Upload and analyze a lunar image in{" "}
                   <Link href="/analysis" className="text-[var(--accent-primary)] underline">
                     Analysis Studio
@@ -691,7 +699,7 @@ export default function DiscoveryMoonPage() {
                     return (
                       <div
                         key={rec.id}
-                        className={`rounded-lg border p-2 transition-colors ${
+                        className={`rounded-md border p-2 transition-colors ${
                           active
                             ? isCurrent
                               ? "border-cyan-400 bg-cyan-500/10"
@@ -740,10 +748,10 @@ export default function DiscoveryMoonPage() {
                 {unlocatedAnalyzed.slice(0, 3).map((u) => (
                   <div
                     key={u.datasetId}
-                    className="rounded-md border border-amber-500/30 bg-amber-950/30 px-2 py-1.5 text-[10px] text-amber-200/90"
+                    className="rounded-[4px] border border-amber-500/30 bg-amber-950/30 px-2 py-1.5 text-[10px] text-amber-200/90"
                   >
                     <div className="font-medium truncate">{u.name}</div>
-                    <div className="text-[9px] text-amber-200/75">
+                    <div className="text-[10px] text-amber-200/75">
                       Local analysis preserved; outside indexed lunar reference coverage.
                     </div>
                   </div>
@@ -755,7 +763,7 @@ export default function DiscoveryMoonPage() {
       </div>
 
       {/* Bottom-Left: Selenographic Telemetry */}
-      <div className="glass-hud pointer-events-none absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-3 rounded-lg px-3 py-1.5 font-mono-tech text-[11px] text-[var(--text-primary)]">
+      <div className="glass-hud pointer-events-none absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-3 rounded-md px-3 py-1.5 font-mono-tech text-[11px] text-[var(--text-primary)]">
         <span className="text-cyan-300">IAU_2015:30100 · Discovery Globe</span>
         <span>{formatLunarLonLat(cameraReadout.lonDeg, cameraReadout.latDeg)}</span>
         {cameraReadout.altitudeM != null && (
