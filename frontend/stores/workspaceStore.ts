@@ -548,6 +548,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         activeTerrainOverlayId: state.activeTerrainOverlayId,
         activeDatasetId: state.activeDatasetId,
         activeAnalysisId: state.activeAnalysisId,
+        selectedCandidateId: state.selectedCandidateId,
         enabledLayers: state.enabledLayers,
         layerOpacities: state.layerOpacities,
         leftPanelCollapsed: state.leftPanelCollapsed,
@@ -597,6 +598,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             typeof p.activeAnalysisId === "string" || p.activeAnalysisId === null
               ? p.activeAnalysisId
               : current.activeAnalysisId,
+          selectedCandidateId:
+            typeof p.selectedCandidateId === "string" || p.selectedCandidateId === null
+              ? p.selectedCandidateId
+              : current.selectedCandidateId,
           enabledLayers:
             p.enabledLayers && typeof p.enabledLayers === "object"
               ? { ...current.enabledLayers, ...p.enabledLayers }

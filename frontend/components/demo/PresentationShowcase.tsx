@@ -127,25 +127,13 @@ export const PRESENTATION_SCENES: PresentationScene[] = [
   {
     index: 8,
     code: "09",
-    title: "Touchdown Dispersion Simulation",
-    subtitle: "Monte Carlo & Scrambled Sobol QMC",
-    route: "/simulation",
-    headlineMetric: "P(H ∪ U)",
-    metricLabel: "Mapped Obstacle vs Unknown Exposure",
-    summary:
-      "Quantifies P(H) mapped obstacle contact, P(U) unknown/outside-AOI exposure, joint P(H ∩ U), and 95% Wilson or Sobol scramble intervals.",
-    provenanceNote: "Cached dispersion contours · Seeded reproducibility",
-  },
-  {
-    index: 9,
-    code: "10",
-    title: "Human Verification & Sealed Exports",
-    subtitle: "Immutable Revisions & SHA-256 Bundles",
+    title: "Scientific Deliverables & Sealed Exports",
+    subtitle: "Reproducible Manifests & SHA-256 Bundles",
     route: "/reports",
     headlineMetric: "SHA-256",
     metricLabel: "Tamper-Evident Export Manifest",
     summary:
-      "Human reviewers adjudicate polygons into immutable revision chains and package reproducible scientific ZIP bundles with backend SHA-256 checksums.",
+      "Audited scientific deliverables, hazard rasters, and reproducible mission-analysis ZIP bundles packaged with backend SHA-256 checksums.",
     provenanceNote: "LUNARIS V3.1 Finals Edition · Team CYBERPUNK",
   },
 ];
@@ -204,7 +192,7 @@ export function PresentationShowcase() {
         <div className="flex items-center gap-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#65d9f0]/40 bg-[#65d9f0]/10 px-3 py-1 font-mono-tech text-[11px] text-[#65d9f0]">
             <Sparkles className="h-3.5 w-3.5" />
-            STARFORGE FINALS SHOWCASE · SCENE {scene.code} / 10
+            STARFORGE FINALS SHOWCASE · SCENE {scene.code} / {String(PRESENTATION_SCENES.length).padStart(2, "0")}
           </span>
           <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono-tech text-[10px] text-amber-300">
             <ShieldAlert className="h-3 w-3" />

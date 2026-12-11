@@ -1,471 +1,109 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import {
-  Award,
-  Crosshair,
-  GitCompare,
-  Maximize2,
-  SlidersHorizontal,
-} from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
-import { MissionComparePanel } from "@/components/mission/MissionComparePanel";
-import { SimulationPanel } from "@/components/mission/SimulationPanel";
-import { Button, EmptyState, StatTile } from "@/components/ui/Primitives";
-import Regional2DCanvas from "@/components/viewer/Regional2DCanvas";
 import { useActiveSession } from "@/hooks/useActiveSession";
-import {
-  useBoulderSpatialQuery,
-  useCompareScenariosMutation,
-  useComparisonResultsQuery,
-  useCreateScenarioMutation,
-  useDuplicateScenarioMutation,
-  useLayersQuery,
-  useMissionProfilesQuery,
-  useScenariosQuery,
-  useSimulateTouchdownMutation,
-  useSimulationResultsQuery,
-} from "@/hooks/useLunarisQueries";
+import { useDatasetMetadataQuery, useLandingResultsQuery, useLayersQuery, useTerrainGridQuery } from "@/hooks/useLunarisQueries";
+import { lunarisApi } from "@/lib/api/client";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import type { TouchdownSimulationResult } from "@/types/lunaris";
 
-type SimTab = "touchdown" | "compare" | "sensitivity" | "rankings";
+type Camera = "Cinematic" | "Orbital" | "Spacecraft" | "Surface";
+type Quality = "Performance" | "Balanced" | "Cinematic";
 
-const SIM_TABS: Array<{ id: SimTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: "touchdown", label: "Touchdown Simulation", icon: Crosshair },
-  { id: "compare", label: "Scenario Comparison", icon: GitCompare },
-  { id: "sensitivity", label: "Sensitivity Analysis", icon: SlidersHorizontal },
-  { id: "rankings", label: "Candidate Rankings", icon: Award },
-];
-
-function SimulationLabInner() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const rawTab = searchParams.get("tab");
-  const activeTab: SimTab =
-    rawTab === "compare" || rawTab === "sensitivity" || rawTab === "rankings"
-      ? rawTab
-      : "touchdown";
-
-  const { effectiveAnalysisId, activeAnalysis } = useActiveSession();
-  const isCompleted =
-    activeAnalysis?.execution_state === "COMPLETED" ||
-    activeAnalysis?.execution_state === "COMPLETED_WITH_LIMITATIONS";
-  const {
-    selectedLanderProfileId,
-    setSelectedLanderProfileId,
-    landingScreeningMode,
-    setLandingScreeningMode,
-    selectedSimCandidateId,
-    setSelectedSimCandidateId,
-    selectedSampleIndex,
-    setSelectedSampleIndex,
-    selectedBoulderId,
-    selectBoulder,
-    hoveredBoulderId,
-    setActiveJobId,
-    theme,
-  } = useWorkspaceStore();
-
-  const profiles = useMissionProfilesQuery();
-  const layers = useLayersQuery(isCompleted ? effectiveAnalysisId : null);
-  const boulders = useBoulderSpatialQuery(
-    isCompleted ? effectiveAnalysisId : null,
-    { minConfidence: null, minDiameterM: null, geometryMode: "full" }
-  );
-  const simResults = useSimulationResultsQuery(isCompleted ? effectiveAnalysisId : null);
-  const scenarios = useScenariosQuery(isCompleted ? effectiveAnalysisId : null);
-  const comparisons = useComparisonResultsQuery(isCompleted ? effectiveAnalysisId : null);
-
-  const runSim = useSimulateTouchdownMutation(effectiveAnalysisId);
-  const createScenario = useCreateScenarioMutation(effectiveAnalysisId);
-  const duplicateScenario = useDuplicateScenarioMutation(effectiveAnalysisId);
-  const runCompare = useCompareScenariosMutation(effectiveAnalysisId);
-
-  const landerProfiles = useMemo(
-    () => (profiles.data?.profiles ?? []).filter((p) => p.mission_kind !== "rover"),
-    [profiles.data]
-  );
-
-  const rawLatestSim = simResults.data?.latest ?? simResults.data?.results?.[0] ?? null;
-  const latestSim: TouchdownSimulationResult | null =
-    rawLatestSim && "candidates" in rawLatestSim ? rawLatestSim : null;
-  const simCandidates = useMemo(() => latestSim?.candidates ?? [], [latestSim]);
-  const activeSimCand = useMemo(
-    () =>
-      simCandidates.find((c) => c.candidate_id === selectedSimCandidateId) ??
-      simCandidates[0] ??
-      null,
-    [simCandidates, selectedSimCandidateId]
-  );
-
-  const [cameraCommand, setCameraCommand] = useState<{ kind: string; seq: number } | null>(null);
-
-  const enabledLayers = useMemo(
-    () => ({ orthomosaic: true, boulder_overlay: true }),
-    []
-  );
-  const layerOpacities = useMemo(() => ({ orthomosaic: 1, boulder_overlay: 0.72 }), []);
-
-  const setTab = (t: SimTab) => {
-    router.replace(`/simulation?tab=${t}`, { scroll: false });
-  };
-
-  const sensitivityBars = useMemo(
-    () =>
-      simCandidates.map((c) => ({
-        label: `#${c.risk_rank} ${c.candidate_id.slice(0, 10)}`,
-        pH: Number((c.exposure.p_h * 100).toFixed(2)),
-        pU: Number((c.exposure.p_u * 100).toFixed(2)),
-        pUnion: Number((c.exposure.p_h_or_u * 100).toFixed(2)),
-        medClr: Number(c.exposure.clearance_quantiles.median_m.toFixed(2)),
-      })),
-    [simCandidates]
-  );
-
-  return (
-    <AppShell
-      title="Simulation Lab"
-      subtitle="Touchdown Dispersion & Scenario Intelligence"
-      topBarActions={
-        <Button size="xs" variant="ghost" onClick={() => router.push("/mission")}>
-          ← Mission Planner
-        </Button>
-      }
-    >
-      <div className="mx-auto max-w-[1440px] space-y-5">
-        {/* Secondary Navigation inside main */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
-          <div
-            role="tablist"
-            aria-label="Simulation Lab sections"
-            className="inline-flex flex-wrap rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1"
-          >
-            {SIM_TABS.map((t) => {
-              const Icon = t.icon;
-              const active = activeTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  role="tab"
-                  aria-selected={active}
-                  type="button"
-                  onClick={() => setTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    active
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <span className="font-mono-tech text-[11px] text-[var(--text-secondary)]">
-            {latestSim
-              ? `${simCandidates.length} candidates evaluated`
-              : "Conditional exposure only (mapped obstacle P(H) vs unvalidated terrain P(U))"}
-          </span>
-        </div>
-
-        {/* Distinct Conditional Exposure KPIs */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StatTile
-            label="P(H) Mapped Obstacle"
-            value={activeSimCand ? `${(activeSimCand.exposure.p_h * 100).toFixed(2)}%` : "—"}
-            mono
-            tone="cyan"
-            hint="Conditional on mapped boulders"
-          />
-          <StatTile
-            label="P(U) Unknown / Outside AOI"
-            value={activeSimCand ? `${(activeSimCand.exposure.p_u * 100).toFixed(2)}%` : "—"}
-            mono
-            tone="amber"
-            hint="Unobserved or unvalidated zones"
-          />
-          <StatTile
-            label="P(H ∪ U) Combined Exposure"
-            value={activeSimCand ? `${(activeSimCand.exposure.p_h_or_u * 100).toFixed(2)}%` : "—"}
-            mono
-            hint={
-              activeSimCand
-                ? `P(H ∩ U) overlap ${(activeSimCand.exposure.p_h_and_u * 100).toFixed(2)}%`
-                : "Run dispersion simulation"
-            }
-          />
-          <StatTile
-            label="Median Clearance"
-            value={
-              activeSimCand
-                ? `${activeSimCand.exposure.clearance_quantiles.median_m.toFixed(2)} m`
-                : "—"
-            }
-            mono
-            hint={
-              activeSimCand
-                ? `P05 ${activeSimCand.exposure.clearance_quantiles.p05_m.toFixed(2)}m`
-                : "Awaiting touchdown samples"
-            }
-          />
-        </div>
-
-        {activeTab === "touchdown" && (
-          <div className="grid gap-5 lg:grid-cols-12">
-            {/* Large 2D Dispersion Canvas */}
-            <div className="lg:col-span-7 xl:col-span-8">
-              <div className="relative h-[460px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:h-[640px]">
-                <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-center justify-between">
-                  <div className="pointer-events-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-2.5 py-1 font-mono-tech text-[11px] text-[var(--text-secondary)] backdrop-blur-md">
-                    Dispersion Contours (1σ / 95% / 3σ) + Sampled Touchdowns
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setCameraCommand({ kind: "fit", seq: Date.now() })}
-                    className="pointer-events-auto inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-2.5 py-1 text-[11px] text-[var(--text-secondary)] backdrop-blur-md hover:text-[var(--text-primary)]"
-                  >
-                    <Maximize2 className="h-3 w-3" />
-                    Fit
-                  </button>
-                </div>
-
-                {isCompleted && effectiveAnalysisId ? (
-                  <Regional2DCanvas
-                    analysisId={effectiveAnalysisId}
-                    layers={layers.data?.layers ?? []}
-                    enabledLayers={enabledLayers}
-                    layerOpacities={layerOpacities}
-                    boulders={boulders.data?.features ?? []}
-                    selectedBoulderId={selectedBoulderId}
-                    hoveredBoulderId={hoveredBoulderId}
-                    showPolygons={true}
-                    showCentroids={false}
-                    activeInspectLayerId="orthomosaic"
-                    cameraCommand={cameraCommand}
-                    simulationResult={latestSim}
-                    selectedSimCandidateId={activeSimCand?.candidate_id ?? null}
-                    selectedSampleIndex={selectedSampleIndex}
-                    onSelectSampleIndex={setSelectedSampleIndex}
-                    onSelectBoulder={selectBoulder}
-                    onSelectCell={() => {}}
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center p-6">
-                    <EmptyState
-                      title="Completed Analysis Required"
-                      description="Complete or select an Apollo 17 analysis in Analysis Studio to run Monte Carlo / Sobol touchdown dispersion."
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Right Control & Stats Column */}
-            <div className="lg:col-span-5 xl:col-span-4">
-              <SimulationPanel
-                analysisId={effectiveAnalysisId}
-                profiles={landerProfiles}
-                selectedLanderProfileId={selectedLanderProfileId}
-                onSelectLanderProfileId={setSelectedLanderProfileId}
-                landingScreeningMode={landingScreeningMode}
-                onSetLandingScreeningMode={setLandingScreeningMode}
-                simulationResult={latestSim}
-                selectedCandidateId={selectedSimCandidateId}
-                onSelectCandidateId={setSelectedSimCandidateId}
-                selectedSampleIndex={selectedSampleIndex}
-                onSelectSampleIndex={setSelectedSampleIndex}
-                isSubmitting={runSim.isPending}
-                error={runSim.error instanceof Error ? runSim.error.message : null}
-                    onRunSimulation={(payload) =>
-                  runSim.mutate(payload, {
-                    onSuccess: (res) => {
-                      if (res?.job_id) setActiveJobId(res.job_id);
-                    },
-                  })
-                }
-                onSwitchTo2D={() => {}}
-                theme={theme}
-              />
-            </div>
-          </div>
-        )}
-
-        {activeTab === "compare" && (
-          <MissionComparePanel
-            analysisId={effectiveAnalysisId}
-            profiles={landerProfiles}
-            selectedLanderProfileId={selectedLanderProfileId}
-            scenarios={scenarios.data?.scenarios ?? []}
-            comparisonResult={comparisons.data?.latest ?? null}
-            theme={theme}
-            isCreatingScenario={createScenario.isPending}
-            isSubmittingComparison={runCompare.isPending}
-            error={
-              (createScenario.error instanceof Error && createScenario.error.message) ||
-              (runCompare.error instanceof Error && runCompare.error.message) ||
-              null
-            }
-            onCreateScenario={(payload) => createScenario.mutate(payload)}
-            onDuplicateScenario={(scenarioId, label) =>
-              duplicateScenario.mutate({ scenarioId, label })
-            }
-            onRunComparison={(payload) =>
-              runCompare.mutate(payload, {
-                onSuccess: (res) => {
-                  if (res?.job_id) setActiveJobId(res.job_id);
-                },
-              })
-            }
-          />
-        )}
-
-        {activeTab === "sensitivity" && (
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                  Discrete Candidate Sensitivity Breakdown
-                </h2>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Discrete comparison of evaluated candidates — no interpolated continuous curves are fabricated.
-                </p>
-              </div>
-              <Button size="xs" variant="ghost" onClick={() => setTab("touchdown")}>
-                Adjust Dispersion &amp; Re-run →
-              </Button>
-            </div>
-
-            {sensitivityBars.length === 0 ? (
-              <EmptyState
-                title="No Dispersion Candidates Yet"
-                description="Run a Touchdown Simulation first to compare discrete P(H), P(U), and P(H ∪ U) across candidates."
-              />
-            ) : (
-              <div className="h-72 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={sensitivityBars}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94a3b8" }} />
-                    <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} unit="%" />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#11151e",
-                        borderColor: "rgba(148,163,184,0.25)",
-                        fontSize: 12,
-                      }}
-                    />
-                    <Bar dataKey="pH" name="P(H) Mapped %" fill="#65d9f0" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="pU" name="P(U) Unknown %" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="pUnion" name="P(H ∪ U) %" fill="#9c8cff" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === "rankings" && (
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                  Simulated Candidate Pareto Rankings
-                </h2>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Explicitly separates mapped obstacle contact P(H), unknown terrain P(U), and combined exposure P(H ∪ U).
-                </p>
-              </div>
-            </div>
-
-            {simCandidates.length === 0 ? (
-              <EmptyState
-                title="No Ranked Candidates Available"
-                description="Run a Monte Carlo or Sobol simulation in Touchdown Simulation to populate rankings."
-              />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[var(--border-subtle)] font-mono-tech text-[11px] text-[var(--text-secondary)]">
-                    <tr>
-                      <th className="py-2 pr-3">Rank</th>
-                      <th className="py-2 pr-3">Candidate</th>
-                      <th className="py-2 pr-3">Pose θ</th>
-                      <th className="py-2 pr-3">P(H)</th>
-                      <th className="py-2 pr-3">P(U)</th>
-                      <th className="py-2 pr-3">P(H ∪ U)</th>
-                      <th className="py-2 pr-3">Med Clr</th>
-                      <th className="py-2 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-subtle)] font-mono-tech">
-                    {simCandidates.map((c) => (
-                      <tr key={c.candidate_id} className="hover:bg-[var(--bg-elevated)]/60">
-                        <td className="py-2.5 pr-3 font-semibold text-[var(--accent-primary)]">
-                          #{c.risk_rank}
-                        </td>
-                        <td className="py-2.5 pr-3 text-[var(--text-primary)]">
-                          {c.candidate_id}
-                          {c.pareto_optimal && (
-                            <span className="ml-2 rounded bg-[var(--accent-secondary)]/20 px-1.5 py-0.5 font-sans text-[10px] text-[var(--accent-secondary)]">
-                              Pareto
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 pr-3 text-[var(--text-secondary)]">{c.theta_deg.toFixed(0)}°</td>
-                        <td className="py-2.5 pr-3 text-[var(--text-primary)]">
-                          {(c.exposure.p_h * 100).toFixed(2)}%
-                        </td>
-                        <td className="py-2.5 pr-3 text-[var(--status-amber-text)]">
-                          {(c.exposure.p_u * 100).toFixed(2)}%
-                        </td>
-                        <td className="py-2.5 pr-3 text-[var(--accent-primary)]">
-                          {(c.exposure.p_h_or_u * 100).toFixed(2)}%
-                        </td>
-                        <td className="py-2.5 pr-3 text-[var(--text-primary)]">
-                          {c.exposure.clearance_quantiles.median_m.toFixed(2)} m
-                        </td>
-                        <td className="py-2.5 text-right font-sans">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedSimCandidateId(c.candidate_id);
-                              setTab("touchdown");
-                            }}
-                            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)] hover:border-[var(--accent-primary)]"
-                          >
-                            Inspect Map
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
+export default function MissionSimulator() {
+  const { effectiveAnalysisId, effectiveDatasetId, activeAnalysis } = useActiveSession();
+  const selected = useWorkspaceStore(s => s.selectedCandidateId);
+  const landing = useLandingResultsQuery(effectiveAnalysisId);
+  const layers = useLayersQuery(effectiveAnalysisId);
+  const metadata = useDatasetMetadataQuery(effectiveDatasetId);
+  const dem = useTerrainGridQuery(effectiveAnalysisId, 4, metadata.data?.has_dem === true);
+  const raw = landing.data?.latest ?? landing.data?.results?.[0];
+  const result = raw && "candidates" in raw ? raw : null;
+  const candidate = (result?.candidates.length ? result.candidates : result?.exploratory_candidates)?.find(c => c.candidate_id === selected);
+  const ortho = layers.data?.layers.find(l => l.layer_id === "orthomosaic");
+  const site = useMemo(() => {
+    const data = metadata.data;
+    if (!activeAnalysis || !result || !candidate || !ortho || !data || result.stale ||
+        result.analysis_id !== activeAnalysis.analysis_id || result.revision_id !== activeAnalysis.active_revision_id ||
+        result.hazard_version !== activeAnalysis.hazard_version || data.dataset_id !== activeAnalysis.dataset_id ||
+        layers.data?.analysis_id !== activeAnalysis.analysis_id || !data.gsd_m_per_px || data.gsd_m_per_px <= 0 ||
+        (data.has_dem && dem.isPending)) return null;
+    const [x,y] = candidate.center_px;
+    const { x_m, y_m, theta_deg } = candidate.evaluation;
+    const footprint = candidate.buffered_polygon_projected_m;
+    if (![x,y,x_m,y_m,theta_deg].every(Number.isFinite) || !footprint.length ||
+        x < 0 || x >= data.width_px || y < 0 || y >= data.height_px) return null;
+    const axes = theta_deg*Math.PI/180;
+    const corners = [...candidate.body_polygon_projected_m,...candidate.foot_polygons_projected_m.flat()];
+    const local = corners.map(([x,y]) => [
+      (x-x_m)*Math.cos(axes)+(y-y_m)*Math.sin(axes),
+      -(x-x_m)*Math.sin(axes)+(y-y_m)*Math.cos(axes)
+    ]);
+    const extent = (axis:number) => Math.max(...local.map(p=>p[axis]))-Math.min(...local.map(p=>p[axis]));
+    const spanX=extent(0), spanY=extent(1), span=Math.max(spanX,spanY);
+    if (![spanX,spanY].every(v=>Number.isFinite(v)&&v>0)) return null;
+    return {width:data.width_px,height:data.height_px,pixel:candidate.center_px,projected:[x_m,y_m],
+      theta:theta_deg,span,spanX,spanY,gsd:data.gsd_m_per_px,lonLat:result.coordinate_system_mode==="lunar_georeferenced"?candidate.center_lunar_lon_lat_deg:null,
+      image:lunarisApi.buildLayerPreviewUrl(activeAnalysis.analysis_id,"orthomosaic",{version:ortho.artifact_version,maxDim:2048}),
+      grid:dem.data?.analysis_id===activeAnalysis.analysis_id?dem.data:null};
+  },[activeAnalysis,candidate,dem.data,dem.isPending,layers.data,metadata.data,ortho,result]);
+  const host=useRef<HTMLDivElement>(null), frame=useRef<HTMLIFrameElement>(null);
+  const [camera,setCamera]=useState<Camera>("Cinematic"),[quality,setQuality]=useState<Quality>("Balanced");
+  const [time,setTime]=useState(0),[playing,setPlaying]=useState(false),[ready,setReady]=useState(false);
+  const [credits,setCredits]=useState(false);
+  const [muted,setMuted]=useState(true);
+  const scrubbing=useRef(false);
+  const [speed,setSpeed]=useState(1),[terrain,setTerrain]=useState(""),[error,setError]=useState("");
+  function command(controls:Record<string,unknown>) { frame.current?.contentWindow?.postMessage({odyssey:true,controls},window.location.origin); }
+  const sceneKey=site ? [result?.result_id, selected, ortho?.artifact_version, site.grid?.stride ?? "plane"].join("/") : null;
+  useEffect(()=>{
+    setReady(false);setTime(0);setPlaying(false);setError("");
+    function receive(e:MessageEvent){
+      if(e.origin!==window.location.origin || e.source!==frame.current?.contentWindow || !e.data?.odyssey)return;
+      if(e.data.type==="ready")setReady(true);
+      if(e.data.type==="error")setError(String(e.data.message));
+      if(e.data.type==="clock"){setReady(true);if(!scrubbing.current)setTime(e.data.time);setPlaying(e.data.playing);setTerrain(e.data.terrain);}
+    }
+    window.addEventListener("message",receive);return ()=>window.removeEventListener("message",receive);
+  },[sceneKey]);
+  function seek(value:number){setTime(value);command({time:value});}
+  const phase=time<29?"Ascent":time<60?"Voyage":time<69?"Convergence":time<96?"Powered descent":"Touchdown";
+  const loading=landing.isLoading||layers.isLoading||metadata.isLoading||(metadata.data?.has_dem&&dem.isLoading);
+  const controlStyle="rounded border border-white/20 bg-black/70 px-3 py-1.5 text-xs text-white";
+  return <AppShell title="Mission Simulator" subtitle="PROJECT ODYSSEY">
+    {!site ? <section className="mx-auto max-w-xl py-20">
+      <h1 className="text-3xl font-semibold">Mission destination</h1>
+      <p className="my-4 text-sm">{loading?"Loading analysis evidence…":!selected?"Open Mission Planner, click a candidate, then use Back to return here and launch.":"This selection requires a current landing result, image scale and spacecraft footprint."}</p>
+      <Link className={controlStyle} href="/mission">Open Mission Planner</Link>
+    </section> : <div ref={host} className="relative h-[78vh] min-h-[440px] w-full overflow-hidden rounded-lg border border-white/10 bg-black text-white fullscreen:h-screen fullscreen:rounded-none">
+      <iframe key={sceneKey} ref={frame} title="Earth to Moon mission viewport" src="/odyssey/scene.html"
+        onLoad={()=>frame.current?.contentWindow?.postMessage({odyssey:true,site,controls:{camera,quality,speed,muted}},location.origin)}
+        className="absolute inset-0 h-full w-full border-0"/>
+      <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/85 to-transparent p-5">
+        <h1 className="text-2xl font-medium tracking-wide">{phase}</h1>
+        <p className="text-xs text-white/80">Cinematic mission visualization · Illustrative, time-compressed trajectory · Unvalidated flight dynamics</p>
       </div>
-    </AppShell>
-  );
-}
-
-export default function SimulationLabPage() {
-  return (
-    <Suspense fallback={<div className="p-8 text-xs text-[var(--text-secondary)]">Loading Simulation Lab…</div>}>
-      <SimulationLabInner />
-    </Suspense>
-  );
+      {credits&&<aside className="absolute right-4 top-16 max-w-sm rounded bg-black/90 p-4 text-xs">Spacecraft models by NASA / Michael D. Carbajal. Blue Marble imagery by NASA / Reto Stöckli. Lunar color map by NASA SVS / Ernie Wright, using LROC and LOLA data. The Apollo Lunar Module depicts the selected mission footprint. The score and engine cues are synthesized locally. <a className="underline" href="https://www.nasa.gov/nasa-brand-center/images-and-media/" target="_blank" rel="noreferrer">NASA media usage guidelines</a></aside>}
+      <button aria-expanded={credits} className={"absolute right-4 top-4 "+controlStyle} onClick={()=>setCredits(!credits)}>Credits</button>
+      {error&&<p role="alert" className="absolute top-24 bg-black/90 p-4">Viewport unavailable · {error}</p>}
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent px-5 pb-5 pt-10">
+        {!site.lonLat&&time>=60&&<p className="text-xs">Local image coordinates · Global site registration unavailable</p>}
+        {time>=96&&<p className="mb-2 text-sm">Touchdown · {selected} · Pixel {site.pixel.join(", ")} · {site.theta}° · {site.gsd} m/px · {terrain}{candidate?.screening_classification==="LIMITED_MAPPED_OBSTACLE_SCREENING_ONLY"?" · Limited obstacle screening":""}{site.lonLat?" · Lon/lat "+site.lonLat.join(", ")+"°":""}</p>}
+        <input aria-label="Mission timeline" type="range" min={0} max={100} step={0.05} value={time} disabled={!ready} onPointerDown={e=>{scrubbing.current=true;e.currentTarget.setPointerCapture(e.pointerId);}} onLostPointerCapture={()=>{scrubbing.current=false;}} onChange={e=>seek(+e.target.value)} className="w-full accent-sky-200"/>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button className={controlStyle} disabled={!ready||!!error} onClick={()=>command({playing:!playing,...(time>=100?{time:0}:{})})}>{!ready?"Preparing viewport…":playing?"Pause":time===0?"Launch Mission":time>=100?"Replay mission":"Resume"}</button>
+          <button className={controlStyle} disabled={!ready} onClick={()=>command({time:0,playing:true})}>Replay</button>
+          <select aria-label="Playback speed" className={controlStyle} value={speed} onChange={e=>{setSpeed(+e.target.value);command({speed:+e.target.value});}}>{[.5,1,2,4].map(v=><option key={v} value={v}>{v}×</option>)}</select>
+          <select aria-label="Camera" className={controlStyle} value={camera} onChange={e=>{setCamera(e.target.value as Camera);command({camera:e.target.value});}}>{["Cinematic","Orbital","Spacecraft","Surface"].map(v=><option key={v}>{v}</option>)}</select>
+          <select aria-label="Graphics quality" className={controlStyle} value={quality} onChange={e=>{setQuality(e.target.value as Quality);command({quality:e.target.value});}}>{["Performance","Balanced","Cinematic"].map(v=><option key={v}>{v}</option>)}</select>
+          <button className={controlStyle} aria-pressed={!muted} onClick={()=>{
+            setMuted(!muted);
+            command({muted:!muted});
+          }}>{muted?"Enable audio":"Mute audio"}</button>
+          <button className={controlStyle} onClick={()=>{void (document.fullscreenElement?document.exitFullscreen():host.current?.requestFullscreen())?.catch(()=>setError("Fullscreen unavailable"));}}>Fullscreen</button>
+        </div>
+      </div>
+    </div>}
+  </AppShell>;
 }

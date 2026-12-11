@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Compass,
   Layers,
@@ -18,7 +19,6 @@ import { LayerManagerPanel } from "@/components/layers/LayerManagerPanel";
 import { BoulderInspector } from "@/components/scientific/BoulderInspector";
 import { CellInspectorPanel } from "@/components/scientific/CellInspectorPanel";
 import { Button, StatTile } from "@/components/ui/Primitives";
-import { CesiumDynamicHost } from "@/components/viewer/CesiumDynamicHost";
 import LunarTerrain3DViewer from "@/components/viewer/LunarTerrain3DViewer";
 import Regional2DCanvas from "@/components/viewer/Regional2DCanvas";
 import { useActiveSession } from "@/hooks/useActiveSession";
@@ -32,10 +32,12 @@ import {
   useTerrainGridQuery,
   useTerrainMetadataQuery,
 } from "@/hooks/useLunarisQueries";
+import { lunarisApi } from "@/lib/api/client";
 import { formatLunarLonLat } from "@/lib/utilities/format";
 import { useWorkspaceStore, type ViewportRenderMode } from "@/stores/workspaceStore";
 
 export default function LunarExplorerPage() {
+  const qc = useQueryClient();
   const { effectiveAnalysisId, effectiveDatasetId } = useActiveSession();
   const {
     globeMode,
@@ -90,17 +92,32 @@ export default function LunarExplorerPage() {
   const pointInspect = usePointInspectMutation(effectiveAnalysisId);
 
   const isGeoreferenced = dataset.data?.coordinate_system_mode !== "image_local";
-  const effectiveRenderView: ViewportRenderMode = isGeoreferenced ? renderView : "regional2d";
+  const effectiveRenderView: "regional2d" | "terrain3d" =
+    renderView === "terrain3d" ? "terrain3d" : "regional2d";
 
   const terrainMeta = useTerrainMetadataQuery(
     effectiveAnalysisId,
-    isCompleted && (effectiveRenderView === "terrain3d" || isGeoreferenced)
+    isCompleted && effectiveRenderView === "terrain3d"
   );
   const terrainGrid = useTerrainGridQuery(
     effectiveAnalysisId,
     2,
     isCompleted && effectiveRenderView === "terrain3d" && Boolean(terrainMeta.data?.available)
   );
+
+  const demUploadMut = useMutation({
+    mutationFn: async (file: File) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      return lunarisApi.uploadDatasetDem(effectiveDatasetId, fd);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["dataset-meta", effectiveDatasetId] });
+      void qc.invalidateQueries({ queryKey: ["terrain-meta", effectiveAnalysisId] });
+      void qc.invalidateQueries({ queryKey: ["terrain-grid", effectiveAnalysisId] });
+      void qc.invalidateQueries({ queryKey: ["layers", effectiveAnalysisId] });
+    },
+  });
 
   // Escape exits immersive fullscreen cleanly
   useEffect(() => {
@@ -134,13 +151,8 @@ export default function LunarExplorerPage() {
       <div className="space-y-3">
         <BoulderInspector detail={boulderDetail.data} isLoading={boulderDetail.isLoading} />
         <div className="flex gap-2">
-          <Link href="/verification" className="flex-1">
-            <Button size="xs" variant="secondary" className="w-full">
-              Verify / Edit
-            </Button>
-          </Link>
           <Link href="/analysis" className="flex-1">
-            <Button size="xs" variant="ghost" className="w-full">
+            <Button size="xs" variant="secondary" className="w-full">
               Open Catalogue
             </Button>
           </Link>
@@ -178,29 +190,6 @@ export default function LunarExplorerPage() {
       }
     >
       {/* Active Geospatial / Visualization Engine */}
-      {effectiveRenderView === "globe" && (
-        <CesiumDynamicHost
-          analysisId={effectiveAnalysisId}
-          layers={layers.data?.layers ?? []}
-          globeMode={globeMode}
-          enabledLayers={enabledLayers}
-          layerOpacities={layerOpacities}
-          boulders={spatial.data?.features ?? []}
-          selectedBoulderId={selectedBoulderId}
-          hoveredBoulderId={hoveredBoulderId}
-          showPolygons={boulderFilters.showPolygons}
-          showCentroids={boulderFilters.showCentroids}
-          cameraCommand={cameraCommand}
-          activeInspectLayerId={activeInspectLayerId}
-          onSelectBoulder={(id) => {
-            selectBoulder(id);
-            if (id) setInspectorOpen(true);
-          }}
-          onSelectCell={handleSelectCell}
-          onCameraChange={setCameraReadout}
-        />
-      )}
-
       {effectiveRenderView === "regional2d" && (
         <Regional2DCanvas
           analysisId={effectiveAnalysisId}
@@ -247,6 +236,9 @@ export default function LunarExplorerPage() {
           showPolygons={boulderFilters.showPolygons}
           cameraCommand={cameraCommand}
           activeInspectLayerId={activeInspectLayerId}
+          onUploadDem={(file) => demUploadMut.mutate(file)}
+          isUploadingDem={demUploadMut.isPending}
+          demUploadError={demUploadMut.error instanceof Error ? demUploadMut.error.message : null}
           onSelectBoulder={(id) => {
             selectBoulder(id);
             if (id) setInspectorOpen(true);
@@ -255,20 +247,8 @@ export default function LunarExplorerPage() {
         />
       )}
 
-      {/* Eclipse Floating Mode Switcher */}
+      {/* Eclipse Floating Mode Switcher (Regional 2D & Terrain 3D only) */}
       <div className="glass-hud absolute top-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-xl p-1 shadow-xl">
-        <button
-          type="button"
-          disabled={!isGeoreferenced}
-          onClick={() => setRenderView("globe")}
-          className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
-            effectiveRenderView === "globe"
-              ? "bg-[var(--accent-primary)] font-semibold text-[#080a0f]"
-              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          Global Moon
-        </button>
         <button
           type="button"
           onClick={() => setRenderView("regional2d")}
@@ -282,9 +262,8 @@ export default function LunarExplorerPage() {
         </button>
         <button
           type="button"
-          disabled={!isGeoreferenced}
           onClick={() => setRenderView("terrain3d")}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
             effectiveRenderView === "terrain3d"
               ? "bg-[var(--accent-primary)] font-semibold text-[#080a0f]"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -305,32 +284,6 @@ export default function LunarExplorerPage() {
           <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
           Layers
         </button>
-        {effectiveRenderView === "globe" && (
-          <div className="glass-hud hidden items-center rounded-lg p-0.5 sm:inline-flex">
-            <button
-              type="button"
-              onClick={() => setGlobeMode("discovery")}
-              className={`rounded-md px-2 py-1 text-[11px] font-medium ${
-                globeMode === "discovery"
-                  ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "text-[var(--text-secondary)]"
-              }`}
-            >
-              Discovery
-            </button>
-            <button
-              type="button"
-              onClick={() => setGlobeMode("exploration")}
-              className={`rounded-md px-2 py-1 text-[11px] font-medium ${
-                globeMode === "exploration"
-                  ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                  : "text-[var(--text-secondary)]"
-              }`}
-            >
-              Exploration
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Top-Right Compact Camera & Fullscreen HUD */}

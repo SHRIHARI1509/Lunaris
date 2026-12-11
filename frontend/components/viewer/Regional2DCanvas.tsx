@@ -27,6 +27,7 @@ export interface Regional2DCanvasProps {
   polygonDraft?: PolygonDraftState;
   landingResult?: LandingOptimizationResult | null;
   selectedCandidateId?: string | null;
+  focusCandidateCommand?: { centerPx: [number, number]; seq: number } | null;
   activeBaselineOverlay?: "lunaris_exact_footprint" | "fixed_threshold" | "centre_point";
   roverResult?: RoverRouteResult | null;
   roverStartPx?: [number, number] | null;
@@ -135,6 +136,7 @@ export default function Regional2DCanvas({
   polygonDraft,
   landingResult,
   selectedCandidateId,
+  focusCandidateCommand,
   activeBaselineOverlay,
   roverResult,
   roverStartPx,
@@ -156,6 +158,12 @@ export default function Regional2DCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const [cacheTick, setCacheTick] = useState(0);
+  const [pulsePhase, setPulsePhase] = useState(0);
+  const [hoveredCandidateInfo, setHoveredCandidateInfo] = useState<{
+    candidate: LandingOptimizationResult["candidates"][number];
+    screenX: number;
+    screenY: number;
+  } | null>(null);
 
   // Viewport transform: screenX = offsetX + worldPxX * scale
   const [view, setView] = useState<{ offsetX: number; offsetY: number; scale: number }>({
@@ -206,6 +214,64 @@ export default function Regional2DCanvas({
   useEffect(() => {
     fitToContainer();
   }, [fitToContainer, analysisId]);
+
+  useEffect(() => {
+    if (!focusCandidateCommand) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const cw = el.clientWidth || 800;
+    const ch = el.clientHeight || 600;
+    const [cx, cy] = focusCandidateCommand.centerPx;
+    const targetScale = Math.max(1.8, Math.min(3.4, Math.min(cw, ch) / 220));
+    const targetX = cw * 0.5 - cx * targetScale;
+    const targetY = ch * 0.5 - cy * targetScale;
+    const prefersReduced =
+      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) {
+      setView({ scale: targetScale, offsetX: targetX, offsetY: targetY });
+      return;
+    }
+    let rafId = 0;
+    const startT = performance.now();
+    const durationMs = 420;
+    let startView: { offsetX: number; offsetY: number; scale: number } | null = null;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startT) / durationMs);
+      const ease = 1 - Math.pow(1 - t, 3);
+      setView((prev) => {
+        if (!startView) startView = prev;
+        return {
+          scale: startView.scale + (targetScale - startView.scale) * ease,
+          offsetX: startView.offsetX + (targetX - startView.offsetX) * ease,
+          offsetY: startView.offsetY + (targetY - startView.offsetY) * ease,
+        };
+      });
+      if (t < 1) rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [focusCandidateCommand]);
+
+  useEffect(() => {
+    const hasCands = Boolean(
+      landingResult && (landingResult.candidates.length > 0 || landingResult.exploratory_candidates.length > 0)
+    );
+    if (!hasCands) return;
+    const prefersReduced =
+      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+    let rafId = 0;
+    let lastTick = 0;
+    const animate = (now: number) => {
+      if (now - lastTick >= 45) {
+        lastTick = now;
+        setPulsePhase((now / 1000) * Math.PI * 1.4);
+      }
+      rafId = requestAnimationFrame(animate);
+    };
+    rafId = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(rafId);
+  }, [landingResult]);
 
   useEffect(() => {
     if (!cameraCommand) return;
@@ -408,12 +474,14 @@ export default function Regional2DCanvas({
       }
     }
 
-    // Stage 06 Landing Footprints & Baselines Overlay
+    // Stage 06 Landing Footprints, Animated Outlines & Numbered Markers
     if (landingResult) {
       const cands =
         landingResult.candidates.length > 0 ? landingResult.candidates : landingResult.exploratory_candidates;
+      const pulse = 0.5 + 0.5 * Math.sin(pulsePhase);
       for (const cand of cands) {
         const isSelC = cand.candidate_id === selectedCandidateId || (!selectedCandidateId && cand.rank === 1);
+        const isHovC = hoveredCandidateInfo?.candidate.candidate_id === cand.candidate_id;
         const isExpl = cand.screening_classification === "LIMITED_MAPPED_OBSTACLE_SCREENING_ONLY";
 
         if (cand.buffered_polygon_px && cand.buffered_polygon_px.length >= 3) {
@@ -424,9 +492,14 @@ export default function Regional2DCanvas({
             ctx.lineTo(cand.buffered_polygon_px[i][0], cand.buffered_polygon_px[i][1]);
           }
           ctx.closePath();
-          ctx.setLineDash([4 / view.scale, 3 / view.scale]);
-          ctx.strokeStyle = isSelC ? "#42D9F5" : isExpl ? "rgba(233, 196, 106, 0.75)" : "rgba(90, 212, 196, 0.75)";
-          ctx.lineWidth = (isSelC ? 1.8 : 1.0) / view.scale;
+          ctx.setLineDash([5 / view.scale, 4 / view.scale]);
+          ctx.lineDashOffset = isSelC || isHovC ? -(pulsePhase * 4) / view.scale : 0;
+          ctx.strokeStyle = isSelC
+            ? `rgba(66, 217, 245, ${0.65 + 0.35 * pulse})`
+            : isExpl
+            ? "rgba(233, 196, 106, 0.78)"
+            : "rgba(90, 212, 196, 0.78)";
+          ctx.lineWidth = (isSelC ? 2.0 + 0.6 * pulse : 1.1) / view.scale;
           ctx.stroke();
           ctx.restore();
         }
@@ -439,13 +512,15 @@ export default function Regional2DCanvas({
           }
           ctx.closePath();
           ctx.fillStyle = isSelC
-            ? "rgba(66, 217, 245, 0.25)"
+            ? `rgba(66, 217, 245, ${0.22 + 0.12 * pulse})`
+            : isHovC
+            ? "rgba(66, 217, 245, 0.22)"
             : isExpl
-            ? "rgba(233, 196, 106, 0.14)"
+            ? "rgba(233, 196, 106, 0.16)"
             : "rgba(42, 157, 143, 0.22)";
           ctx.fill();
-          ctx.strokeStyle = isSelC ? "#42D9F5" : isExpl ? "#E9C46A" : "#2A9D8F";
-          ctx.lineWidth = (isSelC ? 2.4 : 1.4) / view.scale;
+          ctx.strokeStyle = isSelC || isHovC ? "#42D9F5" : isExpl ? "#E9C46A" : "#2A9D8F";
+          ctx.lineWidth = (isSelC ? 2.6 + 0.8 * pulse : isHovC ? 2.2 : 1.5) / view.scale;
           ctx.stroke();
         }
 
@@ -460,6 +535,34 @@ export default function Regional2DCanvas({
           ctx.strokeStyle = "#EDF2F7";
           ctx.lineWidth = 0.8 / view.scale;
           ctx.stroke();
+        }
+
+        if (cand.center_px && cand.center_px.length >= 2) {
+          const [cx, cy] = cand.center_px;
+          const badgeR = (isSelC || isHovC ? 13 : 11) / view.scale;
+          if (isSelC) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, badgeR * (1.35 + 0.25 * pulse), 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(66, 217, 245, ${0.55 * (1 - pulse * 0.5)})`;
+            ctx.lineWidth = 2.0 / view.scale;
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, badgeR, 0, Math.PI * 2);
+          ctx.fillStyle = isSelC ? "#22D3EE" : isExpl ? "#F59E0B" : "#10B981";
+          ctx.fill();
+          ctx.strokeStyle = "#080B12";
+          ctx.lineWidth = 2.0 / view.scale;
+          ctx.stroke();
+          ctx.fillStyle = "#080B12";
+          ctx.font = `700 ${Math.max(9, 11 / view.scale)}px Inter, system-ui, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(cand.rank), cx, cy + 0.5 / view.scale);
+          ctx.restore();
         }
       }
 
@@ -616,6 +719,8 @@ export default function Regional2DCanvas({
     polygonDraft,
     landingResult,
     selectedCandidateId,
+    hoveredCandidateInfo,
+    pulsePhase,
     activeBaselineOverlay,
     roverResult,
     roverStartPx,
@@ -721,6 +826,23 @@ export default function Regional2DCanvas({
             return;
           }
           const pt = toImagePx(e.clientX, e.clientY);
+          if (pt && landingResult) {
+            const cands =
+              landingResult.candidates.length > 0 ? landingResult.candidates : landingResult.exploratory_candidates;
+            const rect = canvasRef.current?.getBoundingClientRect();
+            const sx = rect ? e.clientX - rect.left : e.clientX;
+            const sy = rect ? e.clientY - rect.top : e.clientY;
+            const hitMarkerR = 15 / view.scale;
+            const hit = cands.find((c) => {
+              const inMarker =
+                c.center_px && Math.hypot(pt[0] - c.center_px[0], pt[1] - c.center_px[1]) <= hitMarkerR;
+              const inPoly = c.body_polygon_px && c.body_polygon_px.length >= 3 && pointInPolygon(pt[0], pt[1], c.body_polygon_px);
+              return Boolean(inMarker || inPoly);
+            });
+            setHoveredCandidateInfo(hit ? { candidate: hit, screenX: sx, screenY: sy } : null);
+          } else if (hoveredCandidateInfo) {
+            setHoveredCandidateInfo(null);
+          }
           if (pt && onCursorReadout) {
             const { lonDeg, latDeg } = computeCoords(pt[0], pt[1]);
             onCursorReadout({ pxX: pt[0], pxY: pt[1], lonDeg, latDeg });
@@ -769,12 +891,16 @@ export default function Regional2DCanvas({
             }
           }
 
-          // Hit-test Stage 06 Landing Candidates if active
+          // Hit-test Stage 06 Landing Candidates (marker circle or body footprint) if active
           if (landingResult && onSelectLandingCandidate) {
             const cands =
               landingResult.candidates.length > 0 ? landingResult.candidates : landingResult.exploratory_candidates;
+            const hitMarkerR = 15 / view.scale;
             for (const c of cands) {
-              if (c.body_polygon_px && c.body_polygon_px.length >= 3 && pointInPolygon(pxX, pxY, c.body_polygon_px)) {
+              const inMarker =
+                c.center_px && Math.hypot(pxX - c.center_px[0], pxY - c.center_px[1]) <= hitMarkerR;
+              const inPoly = c.body_polygon_px && c.body_polygon_px.length >= 3 && pointInPolygon(pxX, pxY, c.body_polygon_px);
+              if (inMarker || inPoly) {
                 onSelectLandingCandidate(c.candidate_id);
                 return;
               }
@@ -835,6 +961,38 @@ export default function Regional2DCanvas({
           });
         }}
       />
+
+      {/* Interactive Landing Candidate Tooltip */}
+      {hoveredCandidateInfo && (
+        <div
+          className="pointer-events-none absolute z-30 w-56 rounded-lg border border-cyan-400/40 bg-[#080b12]/95 p-2.5 text-[11px] text-[#edf2f7] shadow-xl backdrop-blur-md"
+          style={{
+            left: Math.min((containerRef.current?.clientWidth ?? 600) - 240, Math.max(12, hoveredCandidateInfo.screenX + 14)),
+            top: Math.max(12, hoveredCandidateInfo.screenY - 12),
+          }}
+        >
+          <div className="mb-1 flex items-center justify-between">
+            <span className="font-semibold text-cyan-300">
+              Candidate #{hoveredCandidateInfo.candidate.rank}
+            </span>
+            <span className="font-mono-tech text-[10px] text-amber-300">
+              θ {hoveredCandidateInfo.candidate.evaluation.theta_deg.toFixed(0)}°
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono-tech text-[10px] text-[#cbd5e1]">
+            <span>Clearance:</span>
+            <span className="text-right text-emerald-300">
+              {hoveredCandidateInfo.candidate.evaluation.nominal_clearance_m.toFixed(2)} m
+            </span>
+            <span>Max Slope:</span>
+            <span className="text-right">
+              {hoveredCandidateInfo.candidate.evaluation.terrain_stats?.slope_max_deg != null
+                ? `${hoveredCandidateInfo.candidate.evaluation.terrain_stats.slope_max_deg.toFixed(1)}°`
+                : "—"}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Scale Bar & Native Tile Scheme Badge */}
       <div className="pointer-events-none absolute left-3 top-14 rounded border border-[var(--border-subtle)] bg-[#080b12]/88 px-2.5 py-1.5 font-mono-tech text-[10px] text-[#edf2f7]">

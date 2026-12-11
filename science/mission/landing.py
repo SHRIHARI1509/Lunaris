@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -22,7 +23,7 @@ from science.mission.optimization import run_coarse_to_fine_landing_optimization
 from science.mission.profiles import SpacecraftProfile
 from science.mission.ranking import select_spatially_distinct_top_k
 
-MISSION_ENGINE_VERSION = "06AB-v1"
+MISSION_ENGINE_VERSION = "06AB-v3"
 
 
 def build_landing_mission_cache_key(
@@ -96,15 +97,26 @@ class LandingMissionEngine:
         elif gate.outcome_status == "INSUFFICIENT_EVIDENCE" and not gate.exploratory_screening_permitted:
             run_search = False
 
+        search_profile = profile
+        if screening_mode == "exploratory_mapped_only" and gate.exploratory_screening_permitted:
+            search_profile = replace(
+                profile,
+                require_terrain_evidence=False,
+                require_g1_validated_detector=False,
+                max_unknown_exposure_fraction=(
+                    1.0 if not evidence.terrain_available else profile.max_unknown_exposure_fraction
+                ),
+            )
+
         all_evals = []
         run_stats = None
         if run_search:
             all_evals, run_stats = run_coarse_to_fine_landing_optimization(
-                profile, evidence, cfg, cancel_token=cancel_token
+                search_profile, evidence, cfg, cancel_token=cancel_token
             )
 
         baselines = evaluate_landing_baselines(
-            profile,
+            search_profile,
             evidence,
             hazard_class_grid=hazard_class_grid,
             exact_lunaris_evaluations=all_evals,

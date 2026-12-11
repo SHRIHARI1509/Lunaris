@@ -32,6 +32,7 @@ import {
   useDatasetsQuery,
   useJobEventsQuery,
   useJobStatusQuery,
+  useLayersQuery,
   useModelsQuery,
   useStartAnalysisMutation,
 } from "@/hooks/useLunarisQueries";
@@ -78,6 +79,7 @@ function AnalysisStudioInner() {
   const [wizardStep, setWizardStep] = useState<number>(0);
   const [reuseCached, setReuseCached] = useState<boolean>(true);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [demFile, setDemFile] = useState<File | null>(null);
   const [uploadName, setUploadName] = useState<string>("");
   const [uploadGsd, setUploadGsd] = useState<string>("0.6");
   const [dragOver, setDragOver] = useState<boolean>(false);
@@ -101,6 +103,8 @@ function AnalysisStudioInner() {
   const isCompleted =
     statusQuery.data?.execution_state === "COMPLETED" ||
     statusQuery.data?.execution_state === "COMPLETED_WITH_LIMITATIONS";
+  const layersQuery = useLayersQuery(effectiveAnalysisId, isCompleted);
+  const orthoLayer = layersQuery.data?.layers?.find((l) => l.layer_id === "orthomosaic") ?? null;
   const spatial = useBoulderSpatialQuery(effectiveAnalysisId, boulderFilters, isCompleted);
 
   const jobStatus = useJobStatusQuery(activeJobId, Boolean(activeJobId));
@@ -116,12 +120,16 @@ function AnalysisStudioInner() {
       if (!uploadFile) throw new Error("Select a Tier A Lunar GeoTIFF or Tier B PNG/JPEG image first.");
       const fd = new FormData();
       fd.append("file", uploadFile);
+      if (demFile) fd.append("dem_file", demFile);
       if (uploadName.trim()) fd.append("dataset_name", uploadName.trim());
       if (uploadGsd.trim()) fd.append("assumed_gsd_m_per_px", uploadGsd.trim());
       return lunarisApi.uploadDataset(fd);
     },
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ["datasets"] });
+      selectBoulder(null);
+      setActiveAnalysisId(null);
+      setActiveJobId(null);
       setActiveDatasetId(res.dataset.dataset_id);
       setWizardStep(1);
     },
@@ -130,8 +138,12 @@ function AnalysisStudioInner() {
   useEffect(() => {
     const st = String(jobStatus.data?.status ?? "").toUpperCase();
     if (st === "COMPLETED" || st === "SUCCEEDED") {
+      void qc.invalidateQueries({ queryKey: ["analyses"] });
+      void qc.invalidateQueries({ queryKey: ["layers", effectiveAnalysisId] });
+      void qc.invalidateQueries({ queryKey: ["hazard-summary", effectiveAnalysisId] });
       void statusQuery.refetch();
       void analysisDetail.refetch();
+      void layersQuery.refetch();
       void spatial.refetch();
       if (tab === "wizard" && wizardStep === 4) {
         setWizardStep(5);
@@ -363,6 +375,15 @@ function AnalysisStudioInner() {
                         className="font-mono-tech mt-1 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
                       />
                     </label>
+                    <label className="text-xs sm:col-span-2">
+                      <span className="text-[var(--text-secondary)]">Optional Co-Registered Planetary DEM (.tif/.tiff)</span>
+                      <input
+                        type="file"
+                        accept=".tif,.tiff"
+                        onChange={(e) => setDemFile(e.target.files?.[0] ?? null)}
+                        className="mt-1 block w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)]"
+                      />
+                    </label>
                   </div>
                   {uploadErrMsg && <ErrorBanner title="Upload Validation Failed" detail={uploadErrMsg} />}
                   <div className="flex flex-wrap gap-2">
@@ -389,7 +410,12 @@ function AnalysisStudioInner() {
                       <button
                         key={ds.dataset_id}
                         type="button"
-                        onClick={() => setActiveDatasetId(ds.dataset_id)}
+                        onClick={() => {
+                          selectBoulder(null);
+                          setActiveAnalysisId(null);
+                          setActiveJobId(null);
+                          setActiveDatasetId(ds.dataset_id);
+                        }}
                         className={`flex w-full items-center justify-between rounded-lg border p-3 text-left text-xs transition-colors ${
                           selected
                             ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/10"
@@ -601,6 +627,23 @@ function AnalysisStudioInner() {
                   <StatTile label="Resolution" value={datasetMeta.data?.gsd_m_per_px ? `${datasetMeta.data.gsd_m_per_px} m/px` : "—"} mono />
                   <StatTile label="Active Revision" value={analysisDetail.data?.active_revision_id ?? "rev_0000"} mono />
                 </div>
+                {effectiveAnalysisId && orthoLayer && (
+                  <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[#080a0f] p-3">
+                    <div className="mb-2 flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                      <span>Analyzed Observation Preview ({datasetMeta.data?.name ?? effectiveDatasetId})</span>
+                      <span className="font-mono-tech text-[11px]">{orthoLayer.width_px}×{orthoLayer.height_px} px</span>
+                    </div>
+                    <img
+                      key={`${effectiveAnalysisId}:${orthoLayer.artifact_version}`}
+                      src={lunarisApi.buildLayerPreviewUrl(effectiveAnalysisId, "orthomosaic", {
+                        version: orthoLayer.artifact_version,
+                        maxDim: 640,
+                      })}
+                      alt={`Analyzed lunar observation for ${effectiveDatasetId}`}
+                      className="max-h-72 w-full rounded-lg object-contain"
+                    />
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button
                     variant="primary"
@@ -690,7 +733,6 @@ function AnalysisStudioInner() {
                   onHoverBoulder={setHoveredBoulder}
                   onStartReview={(bid) => {
                     selectBoulder(bid);
-                    router.push("/verification");
                   }}
                 />
               </div>

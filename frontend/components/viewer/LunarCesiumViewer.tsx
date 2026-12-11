@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type * as CesiumNS from "cesium";
 import { lunarisApi } from "@/lib/api/client";
 import { LUNAR_RADIUS_M, normalizeLonEast180 } from "@/lib/lunar/coordinates";
+import { LUNAR_CRATERS, LUNAR_LANDING_SITES, LUNAR_MARIA } from "@/lib/lunar/landmarks";
 import type { GlobeMode, SelectedCellTarget } from "@/stores/workspaceStore";
 import type { SpatialBoulderFeature, VisualizationLayerDescriptor } from "@/types/lunaris";
 
@@ -81,40 +82,54 @@ function createNeutralLunarBaseCanvas(): HTMLCanvasElement {
   const ctx = canvas.getContext("2d");
   if (!ctx) return canvas;
 
+  // Realistic neutral lunar regolith albedo (highland/mare baseline)
   const grad = ctx.createLinearGradient(0, 0, w, h);
-  grad.addColorStop(0.0, "#121722");
-  grad.addColorStop(0.5, "#19202e");
-  grad.addColorStop(1.0, "#10151f");
+  grad.addColorStop(0.0, "#7c8492");
+  grad.addColorStop(0.5, "#8b93a1");
+  grad.addColorStop(1.0, "#777f8d");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle deterministic crater-like albedo variation (explicitly neutral non-scientific context)
-  for (let i = 0; i < 90; i++) {
-    const cx = ((i * 197) % 1000) * (w / 1000);
-    const cy = ((i * 313) % 500) * (h / 500);
-    const r = 6 + (i % 18);
+  // Authentic lunar maria placed at real IAU lat/lon positions
+  for (const mare of LUNAR_MARIA) {
+    const mx = ((mare.lonDeg + 180) / 360) * w;
+    const my = ((90 - mare.latDeg) / 180) * h;
+    const mr = ((mare.radiusDeg ?? 12) / 180) * h;
+    const rg = ctx.createRadialGradient(mx, my, mr * 0.15, mx, my, mr);
+    rg.addColorStop(0, "rgba(48, 54, 65, 0.72)");
+    rg.addColorStop(0.65, "rgba(56, 62, 74, 0.48)");
+    rg.addColorStop(1, "rgba(56, 62, 74, 0)");
+    ctx.fillStyle = rg;
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.025)" : "rgba(0,0,0,0.08)";
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Subtle planetocentric graticule every 30 deg
-  ctx.strokeStyle = "rgba(66, 217, 245, 0.14)";
-  ctx.lineWidth = 1;
-  for (let lon = -180; lon <= 180; lon += 30) {
-    const x = ((lon + 180) / 360) * w;
+  // Deterministic multi-scale lunar craters with sunlit rim & shaded floor
+  for (let i = 0; i < 180; i++) {
+    const cx = ((i * 197 + 31) % 1000) * (w / 1000);
+    const cy = ((i * 313 + 17) % 500) * (h / 500);
+    const r = 3 + (i % 14);
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, h);
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = i % 3 === 0 ? "rgba(230, 236, 245, 0.16)" : "rgba(38, 44, 55, 0.22)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(240, 246, 255, 0.24)";
+    ctx.lineWidth = 1;
     ctx.stroke();
   }
-  for (let lat = -60; lat <= 60; lat += 30) {
-    const y = ((90 - lat) / 180) * h;
+
+  // Highlight major rayed craters subtly on albedo map
+  for (const cr of LUNAR_CRATERS) {
+    const cx = ((cr.lonDeg + 180) / 360) * w;
+    const cy = ((90 - cr.latDeg) / 180) * h;
+    const rg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 18);
+    rg.addColorStop(0, "rgba(245, 249, 255, 0.35)");
+    rg.addColorStop(1, "rgba(245, 249, 255, 0)");
+    ctx.fillStyle = rg;
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.fill();
   }
   return canvas;
 }
@@ -132,6 +147,12 @@ export interface LunarCesiumViewerProps {
   globeMode: GlobeMode;
   cameraCommand: { kind: string; seq: number } | null;
   activeInspectLayerId: string;
+  showGraticule?: boolean;
+  showCraters?: boolean;
+  showMaria?: boolean;
+  showLandingSites?: boolean;
+  initialGlobalView?: boolean;
+  flyToTarget?: { lonDeg: number; latDeg: number; altitudeM?: number; seq: number } | null;
   onSelectBoulder: (boulderId: string | null) => void;
   onSelectCell: (cell: SelectedCellTarget) => void;
   onCameraChange: (readout: { lonDeg: number | null; latDeg: number | null; altitudeM: number | null }) => void;
@@ -167,6 +188,12 @@ export default function LunarCesiumViewer({
   globeMode,
   cameraCommand,
   activeInspectLayerId,
+  showGraticule = true,
+  showCraters = false,
+  showMaria = false,
+  showLandingSites = false,
+  initialGlobalView = false,
+  flyToTarget = null,
   onSelectBoulder,
   onSelectCell,
   onCameraChange,
@@ -177,6 +204,7 @@ export default function LunarCesiumViewer({
   const viewerRef = useRef<CesiumNS.Viewer | null>(null);
   const rasterLayersMapRef = useRef<Map<string, CesiumNS.ImageryLayer>>(new Map());
   const overlayDataSourceRef = useRef<CesiumNS.CustomDataSource | null>(null);
+  const landmarksDataSourceRef = useRef<CesiumNS.CustomDataSource | null>(null);
   const layersRef = useRef(layers);
   const activeInspectRef = useRef(activeInspectLayerId);
   const [cesiumReady, setCesiumReady] = useState(false);
@@ -234,10 +262,20 @@ export default function LunarCesiumViewer({
         });
 
         viewer.scene.backgroundColor = Cesium.Color.fromCssColorString("#06090f");
-        viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#141923");
+        viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#5a6270");
         viewer.scene.globe.enableLighting = false;
 
-        // Neutral offline Moon reference graticule layer (zero internet fetches)
+        // Ensure rotation, pan, zoom, and navigation remain smoothly enabled
+        const ctrl = viewer.scene.screenSpaceCameraController;
+        ctrl.enableRotate = true;
+        ctrl.enableTranslate = true;
+        ctrl.enableZoom = true;
+        ctrl.enableTilt = true;
+        ctrl.enableLook = true;
+        ctrl.minimumZoomDistance = 120;
+        ctrl.maximumZoomDistance = 12_000_000;
+
+        // Neutral offline Moon reference texture (zero internet fetches)
         const baseCanvas = createNeutralLunarBaseCanvas();
         const neutralProvider = new Cesium.SingleTileImageryProvider({
           url: baseCanvas.toDataURL("image/png"),
@@ -246,17 +284,30 @@ export default function LunarCesiumViewer({
           ellipsoid: MOON_ELLIPSOID,
           rectangle: Cesium.Rectangle.MAX_VALUE,
         });
-        viewer.imageryLayers.addImageryProvider(neutralProvider, 0);
+        const neutralLayer = viewer.imageryLayers.addImageryProvider(neutralProvider, 0);
+        neutralLayer.brightness = 1.18;
+        neutralLayer.contrast = 1.08;
+        neutralLayer.gamma = 1.02;
 
         const ds = new Cesium.CustomDataSource("lunaris-boulders");
         void viewer.dataSources.add(ds);
         overlayDataSourceRef.current = ds;
+
+        const lmDs = new Cesium.CustomDataSource("lunaris-landmarks");
+        void viewer.dataSources.add(lmDs);
+        landmarksDataSourceRef.current = lmDs;
         viewerRef.current = viewer;
 
-        // Initial view directly above Taurus-Littrow Apollo 17 AOI
+        // Initial camera view: full illuminated Moon globe when dedicated Global Moon view, else Taurus-Littrow AOI
         viewer.camera.setView({
-          destination: Cesium.Cartesian3.fromDegrees(30.771665, 20.190777, 2600, MOON_ELLIPSOID),
-          orientation: { heading: 0, pitch: Cesium.Math.toRadians(-85), roll: 0 },
+          destination: initialGlobalView
+            ? Cesium.Cartesian3.fromDegrees(15.0, 10.0, 4_200_000, MOON_ELLIPSOID)
+            : Cesium.Cartesian3.fromDegrees(30.771665, 20.190777, 2600, MOON_ELLIPSOID),
+          orientation: {
+            heading: 0,
+            pitch: Cesium.Math.toRadians(initialGlobalView ? -90 : -85),
+            roll: 0,
+          },
         });
 
         const handleCameraMove = () => {
@@ -508,15 +559,23 @@ export default function LunarCesiumViewer({
     const centerLon = 0.5 * (west + east);
     const centerLat = 0.5 * (south + north);
 
-    if (cameraCommand.kind === "fly_apollo17" || cameraCommand.kind === "reset") {
+    if (cameraCommand.kind === "fly_apollo17") {
       viewer.camera.flyTo({
         destination: Cesium.Cartesian3.fromDegrees(30.771665, 20.190777, 1600, MOON_ELLIPSOID),
         orientation: { heading: 0, pitch: Cesium.Math.toRadians(-82), roll: 0 },
         duration,
       });
+    } else if (cameraCommand.kind === "reset") {
+      viewer.camera.flyTo({
+        destination: initialGlobalView
+          ? Cesium.Cartesian3.fromDegrees(15.0, 10.0, 4_200_000, MOON_ELLIPSOID)
+          : Cesium.Cartesian3.fromDegrees(30.771665, 20.190777, 1600, MOON_ELLIPSOID),
+        orientation: { heading: 0, pitch: Cesium.Math.toRadians(initialGlobalView ? -90 : -82), roll: 0 },
+        duration,
+      });
     } else if (cameraCommand.kind === "global_context") {
       viewer.camera.flyTo({
-        destination: Cesium.Cartesian3.fromDegrees(30.771665, 18.0, 2_800_000, MOON_ELLIPSOID),
+        destination: Cesium.Cartesian3.fromDegrees(15.0, 10.0, 4_200_000, MOON_ELLIPSOID),
         orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
         duration,
       });
@@ -526,12 +585,100 @@ export default function LunarCesiumViewer({
         orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
         duration,
       });
-    } else if (cameraCommand.kind === "zoom_in") {
-      viewer.camera.zoomIn(400);
-    } else if (cameraCommand.kind === "zoom_out") {
-      viewer.camera.zoomOut(400);
+    } else if (cameraCommand.kind === "zoom_in" || cameraCommand.kind === "zoom_out") {
+      const carto = MOON_ELLIPSOID.cartesianToCartographic(viewer.camera.position);
+      const step = Math.max(400, (carto?.height ?? 2000) * 0.35);
+      if (cameraCommand.kind === "zoom_in") viewer.camera.zoomIn(step);
+      else viewer.camera.zoomOut(step);
     }
-  }, [cesiumReady, cameraCommand, boundsLonLat]);
+  }, [cesiumReady, cameraCommand, boundsLonLat, initialGlobalView]);
+
+  // Fly to selected lunar landmark or landing site
+  useEffect(() => {
+    const Cesium = cesiumRef.current;
+    const MOON_ELLIPSOID = moonEllipsoidRef.current;
+    const viewer = viewerRef.current;
+    if (!cesiumReady || !Cesium || !MOON_ELLIPSOID || !viewer || viewer.isDestroyed() || !flyToTarget) {
+      return;
+    }
+    const prefersReduced =
+      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(
+        flyToTarget.lonDeg,
+        flyToTarget.latDeg,
+        flyToTarget.altitudeM ?? 650_000,
+        MOON_ELLIPSOID
+      ),
+      orientation: { heading: 0, pitch: Cesium.Math.toRadians(-85), roll: 0 },
+      duration: prefersReduced ? 0 : 0.75,
+    });
+  }, [cesiumReady, flyToTarget]);
+
+  // Toggle optional lunar graticule, maria, craters & historical landing sites layers
+  useEffect(() => {
+    const Cesium = cesiumRef.current;
+    const MOON_ELLIPSOID = moonEllipsoidRef.current;
+    const lmDs = landmarksDataSourceRef.current;
+    if (!cesiumReady || !Cesium || !MOON_ELLIPSOID || !lmDs) return;
+
+    lmDs.entities.removeAll();
+
+    if (showGraticule) {
+      const gridColor = Cesium.Color.fromCssColorString("#65d9f0").withAlpha(0.24);
+      for (let lon = -150; lon <= 180; lon += 30) {
+        const pts: CesiumNS.Cartesian3[] = [];
+        for (let lat = -85; lat <= 85; lat += 5) {
+          pts.push(Cesium.Cartesian3.fromDegrees(lon, lat, 1200, MOON_ELLIPSOID));
+        }
+        lmDs.entities.add({ polyline: { positions: pts, width: 1, material: gridColor } });
+      }
+      for (let lat = -60; lat <= 60; lat += 30) {
+        const pts: CesiumNS.Cartesian3[] = [];
+        for (let lon = -180; lon <= 180; lon += 5) {
+          pts.push(Cesium.Cartesian3.fromDegrees(lon, lat, 1200, MOON_ELLIPSOID));
+        }
+        lmDs.entities.add({ polyline: { positions: pts, width: 1, material: gridColor } });
+      }
+    }
+
+    const addLandmark = (
+      lm: (typeof LUNAR_MARIA)[number],
+      colorCss: string,
+      pixelSize: number
+    ) => {
+      lmDs.entities.add({
+        id: `lm_${lm.id}`,
+        position: Cesium.Cartesian3.fromDegrees(lm.lonDeg, lm.latDeg, 2500, MOON_ELLIPSOID),
+        point: {
+          pixelSize,
+          color: Cesium.Color.fromCssColorString(colorCss),
+          outlineColor: Cesium.Color.BLACK,
+          outlineWidth: 1.5,
+        },
+        label: {
+          text: lm.name,
+          font: "11px Inter, sans-serif",
+          fillColor: Cesium.Color.fromCssColorString("#e8edf5"),
+          outlineColor: Cesium.Color.fromCssColorString("#080a0f"),
+          outlineWidth: 3,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          pixelOffset: new Cesium.Cartesian2(0, -14),
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 8_500_000),
+        },
+      });
+    };
+
+    if (showMaria) {
+      for (const m of LUNAR_MARIA) addLandmark(m, "#9c8cff", 6);
+    }
+    if (showCraters) {
+      for (const c of LUNAR_CRATERS) addLandmark(c, "#f2d27f", 6);
+    }
+    if (showLandingSites) {
+      for (const s of LUNAR_LANDING_SITES) addLandmark(s, "#65d9f0", 8);
+    }
+  }, [cesiumReady, showGraticule, showCraters, showMaria, showLandingSites]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#06090f]">

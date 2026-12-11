@@ -37,6 +37,9 @@ export interface LunarTerrain3DViewerProps {
   simulationResult?: TouchdownSimulationResult | null;
   selectedSimCandidateId?: string | null;
   force2DFallback?: boolean;
+  onUploadDem?: (file: File) => void;
+  isUploadingDem?: boolean;
+  demUploadError?: string | null;
   onSelectBoulder: (boulderId: string | null) => void;
   onSelectCell: (cell: SelectedCellTarget) => void;
 }
@@ -192,6 +195,9 @@ export default function LunarTerrain3DViewer({
   simulationResult,
   selectedSimCandidateId,
   force2DFallback = false,
+  onUploadDem,
+  isUploadingDem = false,
+  demUploadError = null,
   onSelectBoulder,
   onSelectCell,
 }: LunarTerrain3DViewerProps) {
@@ -202,15 +208,28 @@ export default function LunarTerrain3DViewer({
   const [renderFrameMs, setRenderFrameMs] = useState<number | null>(null);
   const [textureReadyTick, setTextureReadyTick] = useState(0);
 
-  // Orbit camera parameters cleanly decoupled from React high-freq re-renders via ref + draw trigger
-  const camRef = useRef({ yawDeg: -38, pitchDeg: 34, dist: 2.35 });
+  // Orbit & pan camera parameters cleanly decoupled from React high-freq re-renders via ref + draw trigger
+  const camRef = useRef({ yawDeg: -38, pitchDeg: 34, dist: 2.35, panX: 0, panZ: 0 });
   const [camTick, setCamTick] = useState(0);
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; yaw0: number; pitch0: number; moved: boolean }>({
+  const dragRef = useRef<{
+    active: boolean;
+    panMode: boolean;
+    startX: number;
+    startY: number;
+    yaw0: number;
+    pitch0: number;
+    panX0: number;
+    panZ0: number;
+    moved: boolean;
+  }>({
     active: false,
+    panMode: false,
     startX: 0,
     startY: 0,
     yaw0: -38,
     pitch0: 34,
+    panX0: 0,
+    panZ0: 0,
     moved: false,
   });
 
@@ -218,27 +237,119 @@ export default function LunarTerrain3DViewer({
   const boulderScreenPtsRef = useRef<Array<{ boulderId: string; sx: number; sy: number }>>([]);
   const overlayImgRef = useRef<HTMLImageElement | null>(null);
 
+  const [approxGrid, setApproxGrid] = useState<number[][] | null>(null);
+  const [approxLoading, setApproxLoading] = useState(false);
+  const [approxError, setApproxError] = useState<string | null>(null);
+
+  // Reset estimated relief cleanly whenever analysisId changes
+  useEffect(() => {
+    setApproxGrid(null);
+    setApproxError(null);
+  }, [analysisId]);
+
+  const orthoLayer = useMemo(() => layers.find((l) => l.layer_id === "orthomosaic"), [layers]);
+  const hasRealDem = Boolean(terrainMeta?.available && (terrainGrid?.elevation_grid_m ?? terrainGrid?.elevation_m));
+
+  // Automatically generate estimated 3D terrain mesh from the current analysis's own image when DEM is unavailable
+  useEffect(() => {
+    if (!analysisId || isLoading || hasRealDem) return;
+    let cancelled = false;
+    setApproxLoading(true);
+    setApproxError(null);
+
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (cancelled) return;
+      const size = 64;
+      const c = document.createElement("canvas");
+      c.width = size;
+      c.height = size;
+      const ctx = c.getContext("2d");
+      if (!ctx) {
+        setApproxLoading(false);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, size, size);
+      const px = ctx.getImageData(0, 0, size, size).data;
+      const raw: number[][] = [];
+      for (let r = 0; r < size; r++) {
+        const row: number[] = [];
+        for (let col = 0; col < size; col++) {
+          const i = (r * size + col) * 4;
+          const lum = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+          row.push(lum * 14.0);
+        }
+        raw.push(row);
+      }
+      // Mild 3x3 spatial smoothing for continuous pseudo-relief mesh
+      const smooth: number[][] = [];
+      for (let r = 0; r < size; r++) {
+        const sRow: number[] = [];
+        for (let col = 0; col < size; col++) {
+          let sum = 0;
+          let cnt = 0;
+          for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+              const rr = r + dr;
+              const cc = col + dc;
+              if (rr >= 0 && rr < size && cc >= 0 && cc < size) {
+                sum += raw[rr][cc];
+                cnt++;
+              }
+            }
+          }
+          sRow.push(Number((sum / Math.max(1, cnt)).toFixed(3)));
+        }
+        smooth.push(sRow);
+      }
+      setApproxGrid(smooth);
+      setApproxLoading(false);
+    };
+    img.onerror = () => {
+      if (!cancelled) {
+        setApproxError("Unable to load current observation image for 3D terrain estimation.");
+        setApproxLoading(false);
+      }
+    };
+    img.src = lunarisApi.buildLayerPreviewUrl(analysisId, "orthomosaic", {
+      version: orthoLayer?.artifact_version,
+      maxDim: 512,
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [analysisId, isLoading, hasRealDem, orthoLayer?.artifact_version]);
+
+  const isApproxActive = Boolean(!hasRealDem && approxGrid);
+
   const elevationGrid = useMemo(
-    () => terrainGrid?.elevation_grid_m ?? terrainGrid?.elevation_m ?? null,
-    [terrainGrid]
+    () => (hasRealDem ? (terrainGrid?.elevation_grid_m ?? terrainGrid?.elevation_m ?? null) : approxGrid),
+    [hasRealDem, terrainGrid, approxGrid]
   );
 
   const boundsProjected = useMemo(
-    () => terrainGrid?.bounds_projected_m ?? terrainMeta?.bounds_projected_m ?? [-4252458, 612000, -4251954, 612504],
-    [terrainGrid?.bounds_projected_m, terrainMeta?.bounds_projected_m]
+    () =>
+      isApproxActive
+        ? [0, 0, orthoLayer?.width_px ?? 500, orthoLayer?.height_px ?? 500]
+        : (terrainGrid?.bounds_projected_m ?? terrainMeta?.bounds_projected_m ?? [-4252458, 612000, -4251954, 612504]),
+    [isApproxActive, orthoLayer?.width_px, orthoLayer?.height_px, terrainGrid?.bounds_projected_m, terrainMeta?.bounds_projected_m]
   );
   const boundsLonLat = useMemo(
     () =>
-      terrainGrid?.bounds_lonlat_deg ??
-      terrainMeta?.bounds_lonlat_deg ??
-      [30.762821, 20.182466, 30.780508, 20.199087],
-    [terrainGrid?.bounds_lonlat_deg, terrainMeta?.bounds_lonlat_deg]
+      isApproxActive
+        ? [0, 0, 1, 1]
+        : (terrainGrid?.bounds_lonlat_deg ??
+          terrainMeta?.bounds_lonlat_deg ??
+          [30.762821, 20.182466, 30.780508, 20.199087]),
+    [isApproxActive, terrainGrid?.bounds_lonlat_deg, terrainMeta?.bounds_lonlat_deg]
   );
   const elevRange = useMemo<[number, number]>(() => {
+    if (isApproxActive) return [0, 14];
     const b = terrainGrid?.elevation_bounds_m ?? terrainMeta?.elevation_bounds_m;
     if (b && b[0] !== null && b[1] !== null) return [b[0], b[1]];
     return [-2640, -2590];
-  }, [terrainGrid?.elevation_bounds_m, terrainMeta?.elevation_bounds_m]);
+  }, [isApproxActive, terrainGrid?.elevation_bounds_m, terrainMeta?.elevation_bounds_m]);
 
   const spanM = useMemo(
     () => Math.max(10, boundsProjected[2] - boundsProjected[0], boundsProjected[3] - boundsProjected[1]),
@@ -249,9 +360,9 @@ export default function LunarTerrain3DViewer({
   useEffect(() => {
     if (!cameraCommand) return;
     if (cameraCommand.kind === "reset" || cameraCommand.kind === "fit_analysis" || cameraCommand.kind === "fly_apollo17") {
-      camRef.current = { yawDeg: -38, pitchDeg: 34, dist: 2.35 };
+      camRef.current = { yawDeg: -38, pitchDeg: 34, dist: 2.35, panX: 0, panZ: 0 };
     } else if (cameraCommand.kind === "top_down") {
-      camRef.current = { yawDeg: 0, pitchDeg: 84, dist: 2.0 };
+      camRef.current = { yawDeg: 0, pitchDeg: 84, dist: 2.0, panX: 0, panZ: 0 };
     } else if (cameraCommand.kind === "zoom_in") {
       camRef.current = { ...camRef.current, dist: Math.max(0.85, camRef.current.dist * 0.82) };
     } else if (cameraCommand.kind === "zoom_out") {
@@ -351,25 +462,35 @@ export default function LunarTerrain3DViewer({
     const [west, south, east, north] = boundsLonLat;
     const dLon = Math.max(1e-9, east - west);
     const dLat = Math.max(1e-9, north - south);
+    const imgW = Math.max(1, orthoLayer?.width_px ?? 500);
+    const imgH = Math.max(1, orthoLayer?.height_px ?? 500);
     const out: Array<{ boulderId: string; coords: Float32Array; center: [number, number, number] }> = [];
 
     for (const feat of boulders) {
-      if (feat.geometry?.type !== "Polygon") continue;
-      const outer = (feat.geometry.coordinates as number[][][])[0];
-      if (!outer || outer.length < 3) continue;
-      const arr = new Float32Array((outer.length - 1) * 6);
+      const polyPx = feat.properties.polygon_px;
+      let uvRing: Array<[number, number]> | null = null;
+      if ((isApproxActive || feat.geometry?.type !== "Polygon") && polyPx && polyPx.length >= 3) {
+        uvRing = polyPx.map((p) => [p[0] / imgW, p[1] / imgH]);
+      } else if (feat.geometry?.type === "Polygon") {
+        const outer = (feat.geometry.coordinates as number[][][])[0];
+        if (outer && outer.length >= 3) {
+          uvRing = outer.map((p) => [(p[0] - west) / dLon, (north - p[1]) / dLat]);
+        }
+      }
+      if (!uvRing || uvRing.length < 3) continue;
+
+      const closed = uvRing[0][0] === uvRing[uvRing.length - 1][0] && uvRing[0][1] === uvRing[uvRing.length - 1][1]
+        ? uvRing
+        : [...uvRing, uvRing[0]];
+      const arr = new Float32Array((closed.length - 1) * 6);
       let sx = 0;
       let sy = 0;
       let sz = 0;
       let pts = 0;
       let ptr = 0;
-      for (let i = 0; i < outer.length - 1; i++) {
-        const p0 = outer[i];
-        const p1 = outer[i + 1];
-        const u0 = (p0[0] - west) / dLon;
-        const v0 = (north - p0[1]) / dLat;
-        const u1 = (p1[0] - west) / dLon;
-        const v1 = (north - p1[1]) / dLat;
+      for (let i = 0; i < closed.length - 1; i++) {
+        const [u0, v0] = closed[i];
+        const [u1, v1] = closed[i + 1];
         const y0 = sampleElevationNormalized(elevationGrid, elevRange[0], elevRange[1], u0, v0, spanM) + 0.0025;
         const y1 = sampleElevationNormalized(elevationGrid, elevRange[0], elevRange[1], u1, v1, spanM) + 0.0025;
         const x0 = (u0 - 0.5) * 2.0;
@@ -392,7 +513,7 @@ export default function LunarTerrain3DViewer({
       }
     }
     return out;
-  }, [elevationGrid, showPolygons, boundsLonLat, boulders, elevRange, spanM]);
+  }, [elevationGrid, showPolygons, boundsLonLat, boulders, elevRange, spanM, isApproxActive, orthoLayer?.width_px, orthoLayer?.height_px]);
 
   const missionLineSegments = useMemo(() => {
     if (!elevationGrid) return { landingCoords: null as Float32Array | null, roverCoords: null as Float32Array | null };
@@ -558,16 +679,16 @@ export default function LunarTerrain3DViewer({
       gl.clearColor(0.031, 0.043, 0.071, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      const { yawDeg, pitchDeg, dist } = camRef.current;
+      const { yawDeg, pitchDeg, dist, panX, panZ } = camRef.current;
       const yaw = (yawDeg * Math.PI) / 180;
       const pitch = (pitchDeg * Math.PI) / 180;
       const eye: [number, number, number] = [
-        dist * Math.cos(pitch) * Math.sin(yaw),
+        panX + dist * Math.cos(pitch) * Math.sin(yaw),
         dist * Math.sin(pitch),
-        dist * Math.cos(pitch) * Math.cos(yaw),
+        panZ + dist * Math.cos(pitch) * Math.cos(yaw),
       ];
       const proj = mat4Perspective((45 * Math.PI) / 180, cw / Math.max(1, ch), 0.05, 30);
-      const view = mat4LookAt(eye, [0, 0, 0]);
+      const view = mat4LookAt(eye, [panX, 0, panZ]);
       const mvp = mat4Multiply(proj, view);
       lastMvpRef.current = mvp;
 
@@ -792,15 +913,17 @@ export default function LunarTerrain3DViewer({
     });
   };
 
-  if (isLoading) {
+  if (isLoading || approxLoading) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[#080b12] font-mono-tech text-xs text-[#93a4b8]">
-        Loading DEM elevation grid (2.0 m/px native resolution)...
+        {approxLoading
+          ? "Generating interactive 3D terrain relief from current observation..."
+          : "Loading DEM elevation grid..."}
       </div>
     );
   }
 
-  if (error || !terrainMeta?.available || !elevationGrid) {
+  if (approxError || !elevationGrid || (!isApproxActive && (error || !terrainMeta?.available))) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[#080b12] p-6 text-center text-xs text-[#93a4b8]">
         <Mountain className="h-8 w-8 text-[#9275ff]" />
@@ -808,8 +931,9 @@ export default function LunarTerrain3DViewer({
           DEM-Derived 3D Terrain Unavailable
         </p>
         <p className="max-w-md">
-          {error ||
-            "This dataset has no registered planetary DEM raster (Tier B image-local or missing elevation band). Switch to 2D Regional Canvas to inspect imagery and detections."}
+          {approxError ||
+            error ||
+            "Select a completed analysis to render its 3D terrain mesh."}
         </p>
       </div>
     );
@@ -838,13 +962,17 @@ export default function LunarTerrain3DViewer({
           ref={glCanvasRef}
           data-testid="terrain-3d-webgl-canvas"
           className="h-full w-full cursor-grab active:cursor-grabbing"
+          onContextMenu={(e) => e.preventDefault()}
           onMouseDown={(e) => {
             dragRef.current = {
               active: true,
+              panMode: e.shiftKey || e.button === 2 || e.button === 1,
               startX: e.clientX,
               startY: e.clientY,
               yaw0: camRef.current.yawDeg,
               pitch0: camRef.current.pitchDeg,
+              panX0: camRef.current.panX,
+              panZ0: camRef.current.panZ,
               moved: false,
             };
           }}
@@ -853,11 +981,20 @@ export default function LunarTerrain3DViewer({
             const dx = e.clientX - dragRef.current.startX;
             const dy = e.clientY - dragRef.current.startY;
             if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
-            camRef.current = {
-              ...camRef.current,
-              yawDeg: dragRef.current.yaw0 - dx * 0.35,
-              pitchDeg: Math.max(12, Math.min(86, dragRef.current.pitch0 + dy * 0.3)),
-            };
+            if (dragRef.current.panMode) {
+              const panScale = camRef.current.dist * 0.0022;
+              camRef.current = {
+                ...camRef.current,
+                panX: Math.max(-1.8, Math.min(1.8, dragRef.current.panX0 - dx * panScale)),
+                panZ: Math.max(-1.8, Math.min(1.8, dragRef.current.panZ0 - dy * panScale)),
+              };
+            } else {
+              camRef.current = {
+                ...camRef.current,
+                yawDeg: dragRef.current.yaw0 - dx * 0.35,
+                pitchDeg: Math.max(12, Math.min(86, dragRef.current.pitch0 + dy * 0.3)),
+              };
+            }
             setCamTick((t) => t + 1);
           }}
           onMouseUp={(e) => {
@@ -880,13 +1017,22 @@ export default function LunarTerrain3DViewer({
       )}
 
       {/* Non-overlapping Scientific Terrain Honesty HUD */}
-      <div className="pointer-events-none absolute left-3 top-14 flex max-w-md flex-col gap-1.5">
-        <div className="rounded border border-[var(--border-subtle)] bg-[#080b12]/90 px-2.5 py-1.5 font-mono-tech text-[10px] text-[#edf2f7]">
-          <span className="text-[#42d9f5]">3D DEM TERRAIN ({terrainGrid?.rows}x{terrainGrid?.cols})</span> • Native{" "}
-          {terrainMeta.native_dem_resolution_m ?? 2.0} m/px • Visual Exag {verticalExaggeration.toFixed(1)}x (NOT true
-          boulder heights)
-          {renderFrameMs !== null && ` • ${renderFrameMs} ms frame`}
-        </div>
+      <div className="pointer-events-none absolute left-3 top-14 z-10 flex max-w-lg flex-col gap-1.5">
+        {isApproxActive ? (
+          <div className="flex items-center gap-1.5 rounded border border-amber-500/60 bg-amber-950/85 px-2.5 py-1.5 text-[10px] text-amber-200">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span>
+              <strong>APPROXIMATE 3D RELIEF:</strong> Image-derived surface estimate from current observation (NOT measured DEM elevation) • Drag: rotate • Shift/Right-drag: pan
+            </span>
+          </div>
+        ) : (
+          <div className="rounded border border-[var(--border-subtle)] bg-[#080b12]/90 px-2.5 py-1.5 font-mono-tech text-[10px] text-[#edf2f7]">
+            <span className="text-[#42d9f5]">3D DEM TERRAIN ({terrainGrid?.rows}x{terrainGrid?.cols})</span> • Native{" "}
+            {terrainMeta?.native_dem_resolution_m ?? 2.0} m/px • Visual Exag {verticalExaggeration.toFixed(1)}x (NOT true
+            boulder heights)
+            {renderFrameMs !== null && ` • ${renderFrameMs} ms frame`}
+          </div>
+        )}
         {useFallback && (
           <div className="flex items-center gap-1.5 rounded border border-[#e9c46a]/55 bg-[#101620]/92 px-2.5 py-1 text-[10px] text-[#f2d27f]">
             <AlertTriangle className="h-3 w-3 shrink-0" />
@@ -934,8 +1080,9 @@ export default function LunarTerrain3DViewer({
           title="Coarse 2.0 m/px DEM resolves broad terrain macro-slope only"
         >
           <ShieldAlert className="h-3 w-3" />
-          Elev [{elevRange[0].toFixed(0)}..{elevRange[1].toFixed(0)} m] • Max Slope{" "}
-          {terrainMeta.max_slope_deg?.toFixed(1) ?? "?"} deg
+          {isApproxActive
+            ? "Approx Intensity Relief [0..14 rel-units] • Not Measured Elevation"
+            : `Elev [${elevRange[0].toFixed(0)}..${elevRange[1].toFixed(0)} m] • Max Slope ${terrainMeta?.max_slope_deg?.toFixed(1) ?? "?"} deg`}
         </span>
       </div>
     </div>

@@ -10,9 +10,7 @@ const GUIDED_STEPS = [
   { href: "/explorer", title: "Lunar Explorer", hint: "Switch between Global Globe, Regional 2D, and 3D DEM Terrain." },
   { href: "/analysis", title: "Analysis Studio", hint: "Configure datasets, inference profiles, and view the boulder catalogue." },
   { href: "/hazards", title: "Hazard Intelligence", hint: "Examine boulder density, rock abundance, and uncertainty gates." },
-  { href: "/mission", title: "Mission Planner", hint: "Screen SE(2) spacecraft landing footprints and plan A* rover routes." },
-  { href: "/simulation", title: "Simulation Lab", hint: "Run Monte Carlo or Sobol touchdown dispersion and compare scenarios." },
-  { href: "/verification", title: "Verification Studio", hint: "Edit boulder polygons and commit immutable human review revisions." },
+  { href: "/mission", title: "Mission Planner", hint: "Screen spacecraft landing footprints and rank touchdown sites." },
   { href: "/reports", title: "Reports & Exports", hint: "Inspect scientific deliverables and generate SHA-256 ZIP bundles." },
   { href: "/settings", title: "Settings", hint: "Configure theme, reduced motion, and experience modes." },
 ];

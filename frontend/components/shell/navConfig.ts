@@ -1,15 +1,25 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  Activity,
-  CheckSquare,
   Compass,
   FileBarChart2,
   FlaskConical,
   Globe,
   Home,
+  Map as MapIcon,
+  Orbit,
+  Rocket,
   Settings,
   ShieldAlert,
+  Telescope,
 } from "lucide-react";
+
+export interface NavChildSpec {
+  id: string;
+  label: string;
+  href: string;
+  description: string;
+  icon: LucideIcon;
+}
 
 export interface NavItemSpec {
   id: string;
@@ -19,6 +29,7 @@ export interface NavItemSpec {
   description: string;
   icon: LucideIcon;
   group: "core" | "mission" | "system";
+  children?: NavChildSpec[];
 }
 
 export const PRIMARY_NAV_ITEMS: NavItemSpec[] = [
@@ -32,12 +43,37 @@ export const PRIMARY_NAV_ITEMS: NavItemSpec[] = [
     group: "core",
   },
   {
+    id: "moon",
+    label: "Global Moon",
+    shortLabel: "Moon",
+    href: "/moon",
+    description: "Interactive IAU_2015:30100 lunar globe: Exploration & Discovery",
+    icon: Globe,
+    group: "core",
+    children: [
+      {
+        id: "moon-exploration",
+        label: "Exploration Mode",
+        href: "/moon",
+        description: "Photorealistic 3D Tiles, Scientific WMTS & Satellite LROC",
+        icon: Telescope,
+      },
+      {
+        id: "moon-discovery",
+        label: "Discovery Mode",
+        href: "/moon/discovery",
+        description: "Blank lunar globe, spatial registration & discovery atlas",
+        icon: Orbit,
+      },
+    ],
+  },
+  {
     id: "explorer",
     label: "Lunar Explorer",
     shortLabel: "Explorer",
     href: "/explorer",
-    description: "Interactive Moon globe, 2D regional & 3D DEM terrain",
-    icon: Globe,
+    description: "Regional 2D orthomosaic & 3D terrain relief",
+    icon: MapIcon,
     group: "core",
   },
   {
@@ -69,20 +105,11 @@ export const PRIMARY_NAV_ITEMS: NavItemSpec[] = [
   },
   {
     id: "simulation",
-    label: "Simulation Lab",
-    shortLabel: "Simulation",
+    label: "Mission Simulator",
+    shortLabel: "Simulator",
     href: "/simulation",
-    description: "Monte Carlo / Sobol dispersion & baseline comparisons",
-    icon: Activity,
-    group: "mission",
-  },
-  {
-    id: "verification",
-    label: "Verification Studio",
-    shortLabel: "Verify",
-    href: "/verification",
-    description: "Human adjudication queue, polygon editor & revisions",
-    icon: CheckSquare,
+    description: "PROJECT ODYSSEY Earth-to-Moon 3D mission visualization",
+    icon: Rocket,
     group: "mission",
   },
   {

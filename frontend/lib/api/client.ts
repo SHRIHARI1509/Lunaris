@@ -231,6 +231,14 @@ export class LunarisApiClient {
     );
   }
 
+  uploadDatasetDem(datasetId: string, formData: FormData, opts?: ApiRequestOptions): Promise<DatasetUploadResponse["dataset"]> {
+    return this.requestJson<DatasetUploadResponse["dataset"]>(
+      `/v1/datasets/${encodeURIComponent(datasetId)}/dem`,
+      { method: "POST", body: formData, isIdempotent: false },
+      { ...opts, timeoutMs: 30000 }
+    );
+  }
+
   listAnalyses(limit = 50, offset = 0, opts?: ApiRequestOptions): Promise<AnalysisSummaryItem[]> {
     return this.requestJson<AnalysisSummaryItem[]>(
       `/v1/analyses?limit=${limit}&offset=${offset}`,

@@ -11,6 +11,7 @@ from backend.api.v1 import (
     hazards,
     health,
     jobs,
+    localization,
     missions,
     models,
     reviews,
@@ -30,6 +31,7 @@ api_router.include_router(reviews.router)
 api_router.include_router(artifacts.router)
 api_router.include_router(visualization.router)
 api_router.include_router(jobs.router)
+api_router.include_router(localization.router)
 
 
 def register_routers(app: FastAPI) -> None:

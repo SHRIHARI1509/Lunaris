@@ -9,11 +9,17 @@ export function useActiveSession() {
   const { activeDatasetId, activeAnalysisId, setActiveDatasetId, setActiveAnalysisId } = useWorkspaceStore();
   const analyses = useAnalysesQuery();
 
+  const resolvedById = activeAnalysisId
+    ? analyses.data?.find((a) => a.analysis_id === activeAnalysisId) ?? null
+    : null;
+
+  // When activeAnalysisId is explicitly cleared (e.g. new dataset upload/selection),
+  // match only an analysis belonging to activeDatasetId rather than snapping back to analyses[0].
   const resolvedAnalysis =
-    analyses.data?.find((a) => a.analysis_id === activeAnalysisId) ??
-    analyses.data?.find((a) => a.dataset_id === activeDatasetId) ??
-    analyses.data?.[0] ??
-    null;
+    resolvedById ??
+    (activeDatasetId
+      ? analyses.data?.find((a) => a.dataset_id === activeDatasetId) ?? null
+      : analyses.data?.[0] ?? null);
 
   useEffect(() => {
     if (!activeAnalysisId && resolvedAnalysis) {
@@ -24,11 +30,14 @@ export function useActiveSession() {
     }
   }, [activeAnalysisId, activeDatasetId, resolvedAnalysis, setActiveAnalysisId, setActiveDatasetId]);
 
+  const effectiveAnalysisId = activeAnalysisId ?? resolvedAnalysis?.analysis_id ?? null;
+  const effectiveDatasetId = resolvedAnalysis?.dataset_id ?? activeDatasetId;
+
   return {
     analyses: analyses.data ?? [],
     isLoadingAnalyses: analyses.isLoading,
     activeAnalysis: resolvedAnalysis,
-    effectiveAnalysisId: resolvedAnalysis?.analysis_id ?? activeAnalysisId,
-    effectiveDatasetId: resolvedAnalysis?.dataset_id ?? activeDatasetId,
+    effectiveAnalysisId,
+    effectiveDatasetId,
   };
 }

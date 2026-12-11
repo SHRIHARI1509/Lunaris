@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import {
-  Activity,
   ArrowRight,
   Compass,
   Eye,
@@ -129,12 +128,6 @@ export default function OverviewPage() {
       desc: "Admissible A* traverse planning with obstacle inflation and unknown-terrain blocking.",
       href: "/mission",
       icon: Navigation,
-    },
-    {
-      title: "Touchdown Simulation",
-      desc: "Seeded PCG64 Monte Carlo & scrambled Sobol dispersion with P(H ∪ U) intervals.",
-      href: "/simulation",
-      icon: Activity,
     },
   ];
 

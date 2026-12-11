@@ -294,6 +294,61 @@ class DatasetService:
             "warnings": warnings,
         }
 
+    def attach_dem(
+        self,
+        *,
+        dataset_id: str,
+        dem_filename: str,
+        dem_bytes: bytes,
+    ) -> dict[str, Any]:
+        """Validate and attach a planetary DEM GeoTIFF to an existing dataset."""
+        row = self._repo.get(dataset_id)
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Dataset '{dataset_id}' not found.")
+        if len(dem_bytes) == 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded DEM file is empty.")
+        if len(dem_bytes) > self._settings.max_upload_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"DEM upload exceeds limit ({len(dem_bytes)} > {self._settings.max_upload_bytes} bytes).",
+            )
+        fmt = _detect_magic_format(dem_bytes, dem_filename)
+        if fmt != "tiff":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="DEM upload must be a valid GeoTIFF/TIFF raster (.tif/.tiff).",
+            )
+
+        dem_key = f"datasets/{dataset_id}/dem.tif"
+        self._storage.put_bytes(dem_key, dem_bytes)
+        dem_path = self._storage.resolve_local_path(dem_key)
+        try:
+            rp = load_raster_product(dem_path, expected_role="terrain_dem")
+            if (rp.width * rp.height) > self._settings.max_decoded_pixels:
+                raise ValueError(f"DEM exceeds max decoded pixel cap ({rp.width * rp.height}).")
+            if rp.width > self._settings.max_raster_dimension_px or rp.height > self._settings.max_raster_dimension_px:
+                raise ValueError(
+                    f"DEM dimensions ({rp.width}x{rp.height}) exceed max_raster_dimension_px="
+                    f"{self._settings.max_raster_dimension_px}."
+                )
+        except Exception as exc:
+            if dem_path.exists():
+                dem_path.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"DEM raster validation failed: {exc}",
+            ) from exc
+
+        updated = dict(row)
+        updated["dem_storage_key"] = dem_key
+        meta = dict(updated.get("metadata") or {})
+        meta["dem_width_px"] = rp.width
+        meta["dem_height_px"] = rp.height
+        meta["dem_gsd_m_per_px"] = rp.nominal_gsd_m_per_px
+        updated["metadata"] = meta
+        self._repo.upsert(updated)
+        return self._to_summary(updated)
+
     def _to_summary(self, row: dict[str, Any]) -> dict[str, Any]:
         return {
             "dataset_id": row["dataset_id"],
