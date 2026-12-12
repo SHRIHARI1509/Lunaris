@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -140,6 +140,7 @@ export const PRESENTATION_SCENES: PresentationScene[] = [
 
 export function PresentationShowcase() {
   const router = useRouter();
+  const pathname = usePathname();
   const {
     experienceLevel,
     presentationMode,
@@ -176,7 +177,7 @@ export function PresentationShowcase() {
     return () => window.removeEventListener("keydown", onKey);
   }, [isActive, setPresentationMode, setExperienceLevel]);
 
-  if (!isActive) return null;
+  if (!isActive || pathname === "/hazards") return null;
 
   const scene = PRESENTATION_SCENES[sceneIdx] ?? PRESENTATION_SCENES[0];
 

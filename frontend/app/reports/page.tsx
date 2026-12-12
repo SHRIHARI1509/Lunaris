@@ -19,6 +19,7 @@ import {
   useCancelJobMutation,
   useCreateExportMutation,
   useExportsQuery,
+  useHazardReportQuery,
   useHazardSummaryQuery,
   useJobEventsQuery,
   useJobStatusQuery,
@@ -27,6 +28,7 @@ import {
   useRoverResultsQuery,
   useSimulationResultsQuery,
 } from "@/hooks/useLunarisQueries";
+import { Download } from "lucide-react";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 type ReportCategory = "all" | "analysis" | "mission" | "exports";
@@ -41,6 +43,7 @@ export default function ReportsExportsPage() {
 
   const detail = useAnalysisDetailQuery(effectiveAnalysisId);
   const hazard = useHazardSummaryQuery(isCompleted ? effectiveAnalysisId : null);
+  const hazardReport = useHazardReportQuery(isCompleted ? effectiveAnalysisId : null);
   const landing = useLandingResultsQuery(isCompleted ? effectiveAnalysisId : null);
   const rover = useRoverResultsQuery(isCompleted ? effectiveAnalysisId : null);
   const simulation = useSimulationResultsQuery(isCompleted ? effectiveAnalysisId : null);
@@ -54,7 +57,7 @@ export default function ReportsExportsPage() {
 
   const [category, setCategory] = useState<ReportCategory>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedDocId, setSelectedDocId] = useState<string>("analysis_manifest");
+  const [selectedDocId, setSelectedDocId] = useState<string>("scientific_hazard_report");
 
   const libraryItems = useMemo(() => {
     const items: Array<{
@@ -63,8 +66,18 @@ export default function ReportsExportsPage() {
       title: string;
       subtitle: string;
       sha256: string | null;
+      markdown?: string;
       payload: unknown;
     }> = [
+      {
+        id: "scientific_hazard_report",
+        category: "analysis",
+        title: "Scientific Hazard Assessment Report (11-Section)",
+        subtitle: `Revision ${activeAnalysis?.active_revision_id ?? "—"} · h${activeAnalysis?.hazard_version ?? 0} · Traceable findings`,
+        sha256: hazardReport.data?.report_sha256 ?? null,
+        markdown: hazardReport.data?.report_markdown,
+        payload: hazardReport.data?.report_json ?? { status: "Loading 11-section hazard report" },
+      },
       {
         id: "analysis_manifest",
         category: "analysis",
@@ -144,6 +157,7 @@ export default function ReportsExportsPage() {
     detail.data,
     activeAnalysis,
     hazard.data,
+    hazardReport.data,
     landing.data,
     rover.data,
     simulation.data,
@@ -359,9 +373,35 @@ export default function ReportsExportsPage() {
                 </div>
               )}
 
-              <pre className="max-h-[540px] overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-well)] p-4 font-mono-tech text-[11px] leading-relaxed text-[var(--text-primary)]">
-                {JSON.stringify(activeDoc?.payload ?? {}, null, 2)}
-              </pre>
+              {activeDoc?.markdown ? (
+                <div className="space-y-3">
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => {
+                        const blob = new Blob([activeDoc.markdown!], { type: "text/markdown" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `lunaris_hazard_report_${effectiveAnalysisId ?? "session"}.md`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                    >
+                      <Download className="h-3 w-3" />
+                      Download .md
+                    </Button>
+                  </div>
+                  <pre className="max-h-[540px] overflow-auto whitespace-pre-wrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg-well)] p-4 font-mono-tech text-[11px] leading-relaxed text-[var(--text-primary)]">
+                    {activeDoc.markdown}
+                  </pre>
+                </div>
+              ) : (
+                <pre className="max-h-[540px] overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-well)] p-4 font-mono-tech text-[11px] leading-relaxed text-[var(--text-primary)]">
+                  {JSON.stringify(activeDoc?.payload ?? {}, null, 2)}
+                </pre>
+              )}
             </div>
           </div>
         </div>
